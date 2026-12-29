@@ -24,9 +24,14 @@ const healthFactor=level=>levelFactor(level,.19,.10,.045);
 const attackFactor=level=>levelFactor(level,.22,.12,.05);
 const COIN_REWARD={zombie:1,tank:5,robot:8,witch:10,boss:50,"boss-high":100};
 const SHOP_ITEMS=[
- {id:"energy",name:"能量補給袋",icon:"⚡",price:20,desc:"下一局起始能量 +20（40 → 60）。"},
- {id:"home",name:"家園護符",icon:"🛡",price:25,desc:"下一局家園起始生命 +20（100 → 120）。"},
- {id:"medal",name:"勇者徽章",icon:"✦",price:35,desc:"下一局第一位部署的戰鬥貓咪直接成為 Lv.3；伙頭兵不消耗效果。"}
+ {id:"energy",type:"prep",name:"能量補給袋",short:"能量補給",price:20,desc:"起始能量 +20（40 → 60）。"},
+ {id:"home",type:"prep",name:"家園護符",short:"家園護符",price:25,desc:"家園起始生命 +20（100 → 120）。"},
+ {id:"medal",type:"prep",name:"勇者徽章",short:"勇者徽章",price:35,desc:"首位戰鬥貓咪直接 Lv.3；伙頭兵不消耗效果。"},
+ {id:"potion",type:"tactic",name:"戰地藥劑",short:"戰地藥劑",price:30,desc:"指定 3×3 友軍回復 35% 最大生命。",hint:"點選中心格 · 3×3 範圍療傷"},
+ {id:"transfer",type:"tactic",name:"轉移卷軸",short:"轉移卷軸",price:40,desc:"移動一名貓咪至 3 格內空位，可避開毀滅法陣。",hint:"先點選要移動的貓咪"},
+ {id:"frost",type:"tactic",name:"冰封水晶",short:"冰封水晶",price:45,desc:"凍結指定一行普通敵人 5 秒；首領免疫。",hint:"點選有敵人的一行 · 凍結 5 秒"},
+ {id:"focus",type:"tactic",name:"集火令牌",short:"集火令牌",price:50,desc:"射程內友軍優先攻擊指定敵人 10 秒。",hint:"點選敵人 · 集火 10 秒"},
+ {id:"purify",type:"tactic",name:"淨化聖石",short:"淨化聖石",price:60,desc:"清除 3×3 友軍灼傷；不解除女巫全場詛咒。",hint:"點選中心格 · 3×3 範圍淨化"}
 ];
 const SHOP=Object.fromEntries(SHOP_ITEMS.map(a=>[a.id,a]));
 const SOULS_NEEDED=20;

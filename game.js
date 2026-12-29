@@ -26,12 +26,13 @@ const recordFor=(mode,difficulty)=>records[recordKey(mode,difficulty)]||{wave:0,
 
 // Local-only, versioned wallet and consumable inventory. Never reward practice or enemy self-destruction.
 const PROFILE_KEY="fairytale-world-wallet-v1",MAX_COINS=9999999;
-let profile={coins:0,inventory:{},equipped:""},walletPersist=true;
+let profile={coins:0,inventory:{},equipped:"",equippedTactic:""},walletPersist=true;
 try{
  const saved=JSON.parse(localStorage.getItem(PROFILE_KEY)||"{}")||{};
  profile.coins=clamp(Math.floor(Number(saved.coins)||0),0,MAX_COINS);
  for(const d of SHOP_ITEMS)profile.inventory[d.id]=clamp(Math.floor(Number(saved.inventory?.[d.id])||0),0,99);
- if(SHOP_ITEMS.some(d=>d.id===saved.equipped)&&profile.inventory[saved.equipped]>0)profile.equipped=saved.equipped;
+ if(SHOP[saved.equipped]?.type==="prep"&&profile.inventory[saved.equipped]>0)profile.equipped=saved.equipped;
+ if(SHOP[saved.equippedTactic]?.type==="tactic"&&profile.inventory[saved.equippedTactic]>0)profile.equippedTactic=saved.equippedTactic;
 }catch{walletPersist=false}
 function saveProfile(){try{localStorage.setItem(PROFILE_KEY,JSON.stringify(profile));walletPersist=true;return true}catch{if(walletPersist)toast("瀏覽器無法儲存金幣，請避免關閉頁面");walletPersist=false;return false}}
 function coinDisplay(n){return n>=100000?Math.floor(n/1000)+"k":String(n)}
@@ -44,9 +45,11 @@ function earnCoins(e){
  fx({type:"coin",x,y,dur:1.15,value:amount});spark(x,y,"#ffd862",9);
  return amount
 }
-function equipItem(id){
- if(id&&(!SHOP[id]||!(profile.inventory[id]>0)))return false;
- profile.equipped=id;saveProfile();return true
+const slotKey=type=>type==="tactic"?"equippedTactic":"equipped";
+const shopArt=id=>path("shop-"+id+".webp");
+function equipItem(id,type=SHOP[id]?.type||"prep"){
+ if(!["prep","tactic"].includes(type)||id&&(!SHOP[id]||SHOP[id].type!==type||!(profile.inventory[id]>0)))return false;
+ profile[slotKey(type)]=id;saveProfile();return true
 }
 function buyItem(id){
  const d=SHOP[id];if(!d)return false;
@@ -57,21 +60,26 @@ function buyItem(id){
 function takeLoadout(mode){
  if(mode==="practice")return "";
  const id=profile.equipped;
- if(!SHOP[id]||!(profile.inventory[id]>0))return "";
+ if(SHOP[id]?.type!=="prep"||!(profile.inventory[id]>0))return "";
  profile.inventory[id]--;if(!profile.inventory[id])profile.equipped="";
  saveProfile();return id
 }
-function loadoutOptions(){
- return '<option value="">不攜帶道具</option>'+SHOP_ITEMS.filter(d=>profile.inventory[d.id]>0).map(d=>`<option value="${d.id}"${profile.equipped===d.id?" selected":""}>${d.name}（庫存 ${profile.inventory[d.id]}）</option>`).join("")
+function loadoutOptions(type="prep"){
+ return '<option value="">不攜帶</option>'+SHOP_ITEMS.filter(d=>d.type===type&&profile.inventory[d.id]>0).map(d=>`<option value="${d.id}"${profile[slotKey(type)]===d.id?" selected":""}>${d.name}（${profile.inventory[d.id]}）</option>`).join("")
 }
-let shopReturn="menu";
+let shopReturn="menu",shopCategory="all";
+const shopTabs={all:"全部貨品",prep:"戰前補給",tactic:"戰術道具",bag:"背包"};
 function shopMenu(back=screen){
- if(screen!=="shop")shopReturn=back;
- const cards=SHOP_ITEMS.map(d=>{
- const stock=profile.inventory[d.id]||0,equipped=profile.equipped===d.id;
- return `<article class="shop-item"><div class="shop-icon" aria-hidden="true">${d.icon}</div><div class="shop-info"><b>${d.name}</b><p>${d.desc}</p><small>庫存 ${stock}/99${equipped?" · 已選用":""}</small></div><div class="shop-buttons"><button class="shop-buy" data-action="buy-${d.id}" ${profile.coins<d.price||stock>=99?"disabled":""}>◉ ${d.price} 購買</button><button class="shop-equip${equipped?" equipped":""}" data-action="equip-${d.id}" ${!stock?"disabled":""}>${equipped?"取消攜帶":"下局攜帶"}</button></div></article>`
+ const staying=screen==="shop",oldScroll=staying?($("modalPanel").querySelector(".shop-list")?.scrollTop||0):0;
+ if(!staying){shopReturn=back;shopCategory="all"}
+ const cards=SHOP_ITEMS.filter(d=>shopCategory==="all"||shopCategory===d.type||shopCategory==="bag"&&profile.inventory[d.id]>0).map(d=>{
+ const stock=profile.inventory[d.id]||0,equipped=profile[slotKey(d.type)]===d.id;
+ return `<article class="shop-item${equipped?" is-equipped":""}"><div class="shop-item-head"><span class="shop-kind ${d.type}">${d.type==="prep"?"戰前補給":"戰術道具"}</span><small>×${stock}</small></div><img class="shop-art" src="${shopArt(d.id)}" alt="" draggable="false"><div class="shop-info"><b>${d.name}</b><p>${d.desc}</p></div><div class="shop-buttons"><button class="shop-buy" data-action="buy-${d.id}" ${profile.coins<d.price||stock>=99?"disabled":""}>◉ ${d.price} 購買</button><button class="shop-equip${equipped?" equipped":""}" data-action="equip-${d.id}" ${!stock?"disabled":""}>${equipped?"✓ 已攜帶 · 取消":"下局攜帶"}</button></div></article>`
  }).join("");
- show(`<h2>貓咪補給商店</h2><div class="shop-balance"><span>◉ 金幣</span><strong>${profile.coins.toLocaleString("en-US")}</strong></div><p class="shop-intro">購入後存入背包。每局可攜帶一件消耗道具；練習模式不會消耗或賺取金幣。${walletPersist?"":" 此瀏覽器禁止本機儲存，關閉頁面後金幣可能遺失。"}</p><div class="shop-list">${cards}</div><div class="shop-current">下局攜帶：<b>${SHOP[profile.equipped]?.name||"無"}</b></div><button class="action" data-action="shop-back">返回</button>`,"shop");
+ const slots=["prep","tactic"].map(type=>{const d=SHOP[profile[slotKey(type)]];return `<div class="shop-slot"><span>${type==="prep"?"戰前":"戰術"}</span>${d?`<img src="${shopArt(d.id)}" alt=""><b>${d.name}</b><button data-action="unequip-${type}" aria-label="取消攜帶${d.name}">×</button>`:"<b>尚未裝備</b>"}</div>`}).join("");
+ show(`<div class="shop-top"><h2>貓咪補給商店</h2><div class="shop-balance"><span>◉ 金幣</span><strong>${profile.coins.toLocaleString("en-US")}</strong></div><button class="shop-exit" data-action="shop-back">返回 <span>✕</span></button></div><div class="shop-interior"><div class="shop-merchant"><div class="merchant-dialog">歡迎！出發前準備好補給喵。<small>每局各攜帶一件戰前、戰術道具。</small></div></div><div class="shop-content"><nav class="shop-tabs" aria-label="貨品分類">${Object.entries(shopTabs).map(([id,name])=>`<button data-action="shop-category-${id}" aria-pressed="${shopCategory===id}" class="${shopCategory===id?"active":""}">${name}${id==="bag"?" · "+Object.values(profile.inventory).reduce((a,b)=>a+b,0):""}</button>`).join("")}</nav><div class="shop-list">${cards||'<div class="shop-empty">背包暫時沒有道具。<button data-action="shop-category-all">瀏覽全部貨品</button></div>'}</div><div class="shop-current">${slots}</div><p class="shop-note">${walletPersist?"戰前補給開戰時消耗；戰術道具成功施放才消耗。練習模式免費試用。":"此瀏覽器無法儲存金幣及庫存，關閉頁面後可能遺失。"}</p></div></div>`,"shop");
+ $("modalPanel").style.setProperty("--shop-bg","url('"+path("shop-bg.webp")+"')");
+ const list=$("modalPanel").querySelector(".shop-list");if(list)list.scrollTop=oldScroll;
  hud()
 }
 function shopBack(){if(shopReturn==="setup")setupMenu();else if(shopReturn==="result"&&g)showResult(g.resultWin);else startMenu()}
@@ -111,12 +119,12 @@ function setSpeed(v,persist=false){if(![1,1.5,2].includes(v))return;rate=v;$("sp
 function notice(msg){$("announcement").textContent=msg;$("announcement").classList.add("show");clearTimeout(announceTimer);announceTimer=setTimeout(()=>$("announcement").classList.remove("show"),2500)}
 function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),1900)}
 function show(markup,which){
- cancelDrag();screen=which;paused=true;
+ cancelDrag();cancelTactic();screen=which;paused=true;
  $("coverScreen").hidden=!!g;$("coverScreen").inert=true;$("game").inert=true;
  $("modalPanel").innerHTML=markup;$("modal").hidden=false;$("modal").classList.toggle("cover-modal",!g);
  $("modalPanel").classList.toggle("selection-panel",which==="setup");
  $("modalPanel").classList.toggle("settings-panel",which==="settings");
- $("modalPanel").classList.toggle("shop-panel",which==="shop");
+ $("modalPanel").classList.toggle("shop-panel",which==="shop");$("modal").classList.toggle("shop-screen",which==="shop");
  $("modal").setAttribute("aria-label",({setup:"選擇遊戲模式及難度",settings:"遊戲設定",guide:"角色圖鑑",pause:"戰鬥暫停",practice:"練習工具",result:"戰鬥結果",shop:"貓咪補給商店"})[which]||"遊戲選單");
  $("pause").textContent="▶";musicState();
  const first=$("modalPanel").querySelector("h1,h2,button");if(first){first.setAttribute("tabindex","-1");first.focus({preventScroll:true})}
@@ -139,7 +147,7 @@ function setupMenu(){
  show(`<h2>選擇遊戲模式</h2><fieldset class="menu-field"><legend>模式</legend><div class="mode-options">${modes}</div></fieldset>
  <fieldset class="menu-field"><legend>難度</legend><div class="difficulty-options">${levels}</div></fieldset>
  <div id="setupHint" class="setup-hint" aria-live="polite"></div>
- <div class="setup-loadout"><label>下局道具 <select id="loadoutSelect">${loadoutOptions()}</select></label><button class="secondary" data-action="shop">◉ 商店 · ${coinDisplay(profile.coins)}</button></div>
+ <div class="setup-loadout"><div class="loadout-pair"><label>戰前補給 <select id="loadoutSelect">${loadoutOptions("prep")}</select></label><label>戰術道具 <select id="tacticSelect">${loadoutOptions("tactic")}</select></label></div><button class="secondary" data-action="shop">◉ 商店 · ${coinDisplay(profile.coins)}</button></div>
  <div class="menu-actions"><button class="secondary" data-action="home">返回</button><button class="action" data-action="start">開始戰鬥</button></div>
  <button class="menu-link" data-action="guide">角色圖鑑</button>`,"setup");
  setupHint()
@@ -162,10 +170,11 @@ function practiceMenu(){
  <div class="practice-spawn"><label>敵軍 <select id="practiceEnemy">${[...FOES,BOSS_ADVANCED].map(d=>`<option value="${d.id}">${d.id==="boss"?"毀滅博士 · 巨斧戰士":d.name}</option>`).join("")}</select></label><label>行數 <select id="practiceLane">${[1,2,3,4,5].map(n=>`<option value="${n-1}"${n===3?" selected":""}>第 ${n} 行</option>`).join("")}</select></label></div>
  <div class="practice-actions"><button class="action" data-action="practice-spawn">召喚指定敵人</button><button class="secondary" data-action="practice-horde">全場基本喪屍 ×10</button><button class="secondary" data-action="practice-charge">法師蓄力全滿</button><button class="secondary" data-action="practice-clear">清除敵人</button><button class="secondary" data-action="practice-souls">測試聖靈 +20</button><button class="secondary" data-action="practice-ritual">測試毀滅法陣</button><button class="secondary" data-action="practice-final">測試終極法陣</button></div>
  <div class="practice-spawn"><label>貓咪 <select id="practiceHero">${HEROES.map(d=>`<option value="${d.id}">${d.name}</option>`).join("")}</select></label><label>等級 <select id="practiceLevel">${[1,2,4,5,8,9,10,11,16,20,30,39].map(n=>`<option value="${n}"${n===5?" selected":""}>Lv.${n}</option>`).join("")}</select></label></div><button class="secondary" data-action="practice-cat">部署測試貓咪（使用上方行數）</button>
- <p class="small-note">毀滅博士同時只可存在一個；擊倒或清除後即可再召喚；坦克與博士佔兩行，選第 5 行會使用第 4、5 行。練習可指定博士位置及直接測試聖靈召回。</p><button class="secondary" data-action="resume">返回戰鬥</button>`,"practice")
+ <div class="practice-spawn"><label>戰術道具 <select id="practiceTactic">${SHOP_ITEMS.filter(d=>d.type==="tactic").map(d=>`<option value="${d.id}"${g.tactic===d.id?" selected":""}>${d.name}</option>`).join("")}</select></label><button class="secondary" data-action="practice-tactic">免費試用</button></div><p class="small-note">毀滅博士同時只可存在一個；擊倒或清除後即可再召喚；坦克與博士佔兩行，選第 5 行會使用第 4、5 行。練習可指定博士位置及直接測試聖靈召回。</p><button class="secondary" data-action="resume">返回戰鬥</button>`,"practice")
 }
 function practiceAction(action){
  if(!g?.active||g.mode!=="practice")return;
+ if(action==="practice-tactic"){const id=$("practiceTactic").value;if(SHOP[id]?.type==="tactic"){g.tactic=id;g.tacticUsed=false;close();hud();toggleTactic()}return}
  if(action==="practice-spawn"){
   const id=$("practiceEnemy").value,r=clamp(Number($("practiceLane").value),0,4);
   if((id==="boss"||id==="boss-high")&&g.enemies.some(e=>e.id==="boss"&&e.hp>0)){toast("場上已有毀滅博士");return}
@@ -191,7 +200,7 @@ let guideReturn="menu";
 function guide(){
  guideReturn=screen;
  const listing=(title,items,isCat)=>`<h2>${title}</h2><div class="roster">${items.map(d=>`<div class="unit-guide"><img src="${path(d.id+"-0.webp")}" alt=""><div><b>${d.name}${isCat?" · "+d.cost+" 能量":""}</b><small>${isCat?"射程 "+(d.range||"支援")+(d.range?" 格 · ":" · "):""}${d.desc}${isCat?"":" · HP "+d.hp+" · ATK "+d.atk}</small></div></div>`).join("")}</div>`;
- show(listing("貓咪軍團",HEROES,true)+listing("自動進化 · 近衛兵 Lv.5／其他 Lv.10",EVOLVED_HEROES,false)+listing("喪屍軍團",[...FOES,BOSS_ADVANCED],false)+`<p>起始 40 能量，戰前 10 秒可自由部署（未開始戰鬥前不生產、不蓄力），每 5 秒回復 10，戰鬥能量上限 150。前兩位伙頭兵每 5 秒額外回復 10，大管家額外回復 20；第三位及之後生產量減半。擊倒敵軍自動收集金幣並留到下一場；劇情與無盡模式可於商店購入及選用一件戰前道具。練習模式不賺取金幣或消耗道具。部署一張手牌後自動補一張，擊殺不同敵人獲得 1–10 經驗，伙頭兵生產亦獲經驗。拖曳兩隻相同職業的已部署貓咪至一起，無論等級是否相同皆可合體，等級相加、回復全血。近衛兵 Lv.5 進化成聖殿騎士，其他貓咪 Lv.10 進化。近衛兵或聖殿騎士死亡獲得 1 聖靈，累積 20 自動召回 Lv.5 聖殿騎士；合體不產生聖靈。法師儲力 25 秒後點擊「流星攻擊」，轟炸全部五行。毀滅博士及坦克均佔 2×2 格。博士隨機由相鄰兩行登場，在後方徘徊、雙行遠攻及召喚喪屍突擊；初階擋格及飛斧，兩階段博士均登場無敵 20 秒；半血啟動一次 4×4 毀滅法陣，5 秒後吞噬區內我方；最後 10% 血量啟動終極法陣，10 秒後敵我全場吞噬，博士也會陣亡。倒數期間擊倒博士可解除法陣。聖殿騎士平時可阻擋貫穿攻擊；女巫在場時詛咒使貫穿阻擋失效，同時提升敵軍出現頻率及移動速度 10%（不疊加）。大型敵人每次範圍攻擊只受一次傷害。若開啟額外晶球，點擊發光晶球額外收集 5 能量。</p><button class="action" data-action="guide-back">返回</button>`,"guide")
+ show(listing("貓咪軍團",HEROES,true)+listing("自動進化 · 近衛兵 Lv.5／其他 Lv.10",EVOLVED_HEROES,false)+listing("喪屍軍團",[...FOES,BOSS_ADVANCED],false)+`<p>起始 40 能量，戰前 10 秒可自由部署（未開始戰鬥前不生產、不蓄力），每 5 秒回復 10，戰鬥能量上限 150。前兩位伙頭兵每 5 秒額外回復 10，大管家額外回復 20；第三位及之後生產量減半。擊倒敵軍自動收集金幣並留到下一場；劇情與無盡模式各攜帶一件戰前及戰術道具。點左側戰術圖示，再點戰場指定目標；再次點圖示可取消，每局只能成功施放一次。練習模式不賺取金幣或消耗道具，可從練習工具免費試用全部戰術。部署一張手牌後自動補一張，擊殺不同敵人獲得 1–10 經驗，伙頭兵生產亦獲經驗。拖曳兩隻相同職業的已部署貓咪至一起，無論等級是否相同皆可合體，等級相加、回復全血。近衛兵 Lv.5 進化成聖殿騎士，其他貓咪 Lv.10 進化。近衛兵或聖殿騎士死亡獲得 1 聖靈，累積 20 自動召回 Lv.5 聖殿騎士；合體不產生聖靈。法師儲力 25 秒後點擊「流星攻擊」，轟炸全部五行。毀滅博士及坦克均佔 2×2 格。博士隨機由相鄰兩行登場，在後方徘徊、雙行遠攻及召喚喪屍突擊；初階擋格及飛斧，兩階段博士均登場無敵 20 秒；半血啟動一次 4×4 毀滅法陣，5 秒後吞噬區內我方；最後 10% 血量啟動終極法陣，10 秒後敵我全場吞噬，博士也會陣亡。倒數期間擊倒博士可解除法陣。聖殿騎士平時可阻擋貫穿攻擊；女巫在場時詛咒使貫穿阻擋失效，同時提升敵軍出現頻率及移動速度 10%（不疊加）。大型敵人每次範圍攻擊只受一次傷害。若開啟額外晶球，點擊發光晶球額外收集 5 能量。</p><button class="action" data-action="guide-back">返回</button>`,"guide")
 }
 function returnFromGuide(){if(guideReturn==="settings")settingsMenu();else if(guideReturn==="setup")setupMenu();else if(guideReturn==="pause"&&g?.active)pauseMenu();else if(g?.active)close();else startMenu()}
 $("coverPlay").addEventListener("click",()=>{if(screen==="menu"){sound("deploy");setupMenu()}});
@@ -201,7 +210,8 @@ $("modalPanel").addEventListener("change",e=>{
  const el=e.target;
  if(el.name==="mode"&&MODES[el.value]){lastSetup.mode=el.value;savePreferences();setupHint()}
  if(el.name==="difficulty"&&CONFIG[el.value]){lastSetup.difficulty=el.value;savePreferences();setupHint()}
- if(el.id==="loadoutSelect")equipItem(el.value);
+ if(el.id==="loadoutSelect")equipItem(el.value,"prep");
+ if(el.id==="tacticSelect")equipItem(el.value,"tactic");
  if(el.id==="settingAudio")setAudio(el.value==="on");
  if(el.id==="settingSpeed")setSpeed(Number(el.value),true);
  if(el.id==="settingCrystals"){lastSetup.collectMode=el.value==="on";savePreferences()}
@@ -212,24 +222,27 @@ $("modalPanel").addEventListener("click",e=>{
  if(a==="shop"){shopMenu();return}
  if(a==="shop-back"){shopBack();return}
  if(a.startsWith("buy-")){if(buyItem(a.slice(4)))shopMenu();return}
- if(a.startsWith("equip-")){const id=a.slice(6);if(equipItem(profile.equipped===id?"":id))shopMenu();return}
+ if(a.startsWith("shop-category-")){const id=a.slice(14);if(shopTabs[id]){shopCategory=id;shopMenu();const list=$("modalPanel").querySelector(".shop-list");if(list)list.scrollTop=0}return}
+ if(a.startsWith("equip-")){const id=a.slice(6),d=SHOP[id];if(d&&equipItem(profile[slotKey(d.type)]===id?"":id,d.type))shopMenu();return}
+ if(a.startsWith("unequip-")){if(equipItem("",a.slice(8)))shopMenu();return}
  if(a==="resume")close();if(a==="home")startMenu();if(a==="guide")guide();if(a==="guide-back")returnFromGuide();
  if(a==="settings")settingsMenu();if(a==="settings-back"){if(g?.active)pauseMenu();else startMenu()}
  if(a==="fullscreen")$("full").onclick();
  if(a==="restart"&&g)start(g.difficulty,lastSetup.collectMode,g.mode);if(a==="practice")practiceMenu();if(a.startsWith("practice-"))practiceAction(a)
 });
 $("practiceTools").onclick=()=>practiceMenu();
+$("tacticTool").onclick=toggleTactic;
 $("home").onclick=()=>g?.active?pauseMenu():startMenu();
 $("pause").onclick=()=>g?.active?(paused?close():pauseMenu()):startMenu();
 $("deck").onclick=guide;$("help").onclick=guide;
 $("speed").onclick=()=>setSpeed(rate===1?1.5:rate===1.5?2:1);
 $("full").onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen();return}if(document.documentElement.webkitRequestFullscreen){document.documentElement.webkitRequestFullscreen();return}toast("此瀏覽器限制全螢幕，建議橫向遊玩或加入主畫面")}catch{toast("此瀏覽器限制全螢幕，建議橫向遊玩")}};
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(screen==="shop"){shopBack()}else if(screen==="settings"){if(g?.active)pauseMenu();else startMenu()}else if(screen==="setup")startMenu();else if(screen==="guide")returnFromGuide();else if(g?.active)(paused?close():pauseMenu());return}if(e.target.tagName==="SELECT"||e.target.tagName==="INPUT"||paused)return;if(/^[1-4]$/.test(e.key)){e.preventDefault();select(+e.key-1)}if(e.code==="Space"){e.preventDefault();launchUlt()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(screen==="battle"&&g?.tacticMode){cancelTactic();return}if(screen==="shop"){shopBack()}else if(screen==="settings"){if(g?.active)pauseMenu();else startMenu()}else if(screen==="setup")startMenu();else if(screen==="guide")returnFromGuide();else if(g?.active)(paused?close():pauseMenu());return}if(e.target.tagName==="SELECT"||e.target.tagName==="INPUT"||paused)return;if(/^[1-4]$/.test(e.key)){e.preventDefault();select(+e.key-1)}if(e.code==="Space"){e.preventDefault();launchUlt()}});
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function start(difficulty="alert",collectMode=false,mode="story"){
  difficulty=({easy:"drill",normal:"alert",hard:"terror"})[difficulty]||difficulty;if(!CONFIG[difficulty])difficulty="alert";if(!MODES[mode])mode="story";
- const conf=CONFIG[difficulty],loadout=takeLoadout(mode);lastSetup={difficulty,mode,collectMode};savePreferences();
- g={active:true,difficulty,mode,conf,collectMode,energy:mode==="practice"?DATA.energy.practiceCap:DATA.energy.initial+(loadout==="energy"?20:0),energyTick:0,home:100+(loadout==="home"?20:0),maxHome:100+(loadout==="home"?20:0),prep:mode==="practice"?0:DATA.prep,loadout,medalUsed:false,coinsEarned:0,assault:null,kills:0,hand:[...INITIAL],deck:[...DATA.deck.slice(4)],discard:[],cats:[],enemies:[],corpses:[],shots:[],fx:[],particles:[],pickups:[],clock:0,wave:1,waveTime:0,between:0,schedule:[],totalSpawn:0,spawned:0,lastHud:0,pickupTimer:8,score:0,waveClear:false,bossEntries:0,bossKills:0,souls:0,soulOrigin:null,soulRevives:0,soulLockUntil:0};
+ const conf=CONFIG[difficulty],loadout=takeLoadout(mode),tactic=mode==="practice"?"potion":SHOP[profile.equippedTactic]?.type==="tactic"&&profile.inventory[profile.equippedTactic]>0?profile.equippedTactic:"";lastSetup={difficulty,mode,collectMode};savePreferences();
+ g={active:true,difficulty,mode,conf,collectMode,energy:mode==="practice"?DATA.energy.practiceCap:DATA.energy.initial+(loadout==="energy"?20:0),energyTick:0,home:100+(loadout==="home"?20:0),maxHome:100+(loadout==="home"?20:0),prep:mode==="practice"?0:DATA.prep,loadout,tactic,tacticUsed:false,tacticMode:false,transferSource:null,focusTarget:null,focusUntil:0,medalUsed:false,coinsEarned:0,assault:null,kills:0,hand:[...INITIAL],deck:[...DATA.deck.slice(4)],discard:[],cats:[],enemies:[],corpses:[],shots:[],fx:[],particles:[],pickups:[],clock:0,wave:1,waveTime:0,between:0,schedule:[],totalSpawn:0,spawned:0,lastHud:0,pickupTimer:8,score:0,waveClear:false,bossEntries:0,bossKills:0,souls:0,soulOrigin:null,soulRevives:0,soulLockUntil:0};
  selected=-1;hover=null;$("status").textContent=dragTip;setSpeed(defaultRate);if(mode!=="practice")makeWave(1);renderHand();hud();updateGrid();close();sound("deploy");notice(mode==="practice"?"自由練習 · 點左側練習工具":"戰前布陣 · "+DATA.prep+" 秒"+(loadout?" · "+SHOP[loadout].name:""))
 }
 function generateWave(w){
@@ -269,7 +282,7 @@ function drawCard(){if(!g.deck.length){g.deck=shuffle(g.discard.splice(0));}retu
 function cardMarkup(id,i){const d=H[id];return `<button type="button" class="card" data-i="${i}" aria-label="${d.name}，${d.cost} 能量" title="${d.name} | ${d.desc}" style="--role:${d.color}"><img class="card-art" src="${path(id+"-0.webp")}" alt="" draggable="false"><span class="role">${d.role}</span><span class="cost">🐾 ${d.cost}</span><span class="card-name">${d.name}</span></button>`}
 function renderHand(){const ids=g?.hand||INITIAL;$("hand").innerHTML=ids.map(cardMarkup).join("");$("deckCount").textContent=(g?.deck.length??8)+" 張";updateCardState()}
 function updateCardState(){const ids=g?.hand||INITIAL;[...$("hand").children].forEach((el,i)=>{el.classList.toggle("selected",selected===i);el.classList.toggle("unaffordable",!!g&&g.energy<H[ids[i]].cost);el.setAttribute("aria-pressed",String(selected===i))});$("refresh").disabled=!g||g.energy<10}
-function select(i){if(!g?.active||paused)return;const d=H[g.hand[i]];if(!d)return;if(g.energy<d.cost){toast("能量不足 · 需要 "+d.cost);return}selected=selected===i?-1:i;sound("deploy");updateCardState();updateGrid();$("status").textContent=selected<0?"向右拖曳角色，或點選卡牌再點格子":d.name+" · "+(d.range?("火力 "+d.range+" 格"):"能量支援")+" · 拖曳或點空格部署"}
+function select(i){if(!g?.active||paused)return;cancelTactic();const d=H[g.hand[i]];if(!d)return;if(g.energy<d.cost){toast("能量不足 · 需要 "+d.cost);return}selected=selected===i?-1:i;sound("deploy");updateCardState();updateGrid();$("status").textContent=selected<0?"向右拖曳角色，或點選卡牌再點格子":d.name+" · "+(d.range?("火力 "+d.range+" 格"):"能量支援")+" · 拖曳或點空格部署"}
 const dragTip="拖曳卡牌部署；同角色貓咪拖合升級";
 const unitArt=u=>u?.evolved?"evo-"+u.id:u?.id;
 function dragCell(e){return document.elementFromPoint(e.clientX,e.clientY)?.closest(".cell")||null}
@@ -307,10 +320,10 @@ $("hand").addEventListener("click",e=>{if(drag?.moved)return;const i=e.target.cl
 function mayDrag(e){return !!(g?.active&&!paused&&!drag&&e.isPrimary!==false&&!(e.pointerType==="mouse"&&e.button!==0))}
 $("hand").addEventListener("pointerdown",e=>{
  const el=e.target.closest(".card");if(!el||!mayDrag(e))return;
- const i=+el.dataset.i;drag={kind:"card",i,card:g.hand[i],game:g,el,previous:selected,x:e.clientX,y:e.clientY,id:e.pointerId,moved:false,allowed:false};
+ cancelTactic();const i=+el.dataset.i;drag={kind:"card",i,card:g.hand[i],game:g,el,previous:selected,x:e.clientX,y:e.clientY,id:e.pointerId,moved:false,allowed:false};
 });
 grid.addEventListener("pointerdown",e=>{
- const el=e.target.closest(".cell");if(!el||!mayDrag(e))return;
+ const el=e.target.closest(".cell");if(!el||!mayDrag(e)||g.tacticMode)return;
  const source=catAt(+el.dataset.r,+el.dataset.c);if(!source)return;
  drag={kind:"unit",source,game:g,el,previous:selected,x:e.clientX,y:e.clientY,id:e.pointerId,moved:false,allowed:false};
 });
@@ -342,7 +355,7 @@ document.addEventListener("pointerup",e=>{
 document.addEventListener("pointercancel",e=>{if(drag?.id===e.pointerId)cancelDrag()});
 for(const surface of [$("hand"),grid])surface.addEventListener("lostpointercapture",e=>{if(drag?.id===e.pointerId&&drag.moved)cancelDrag()});
 window.addEventListener("blur",()=>cancelDrag());
-$("refresh").onclick=()=>{if(!g?.active||paused||g.energy<10||drag?.moved)return;if(g.mode!=="practice")g.energy-=10;g.discard.push(...g.hand);g.hand=Array.from({length:4},drawCard);selected=-1;renderHand();updateGrid();hud();toast("已更換四張卡牌")};
+$("refresh").onclick=()=>{if(!g?.active||paused||g.energy<10||drag?.moved)return;cancelTactic();if(g.mode!=="practice")g.energy-=10;g.discard.push(...g.hand);g.hand=Array.from({length:4},drawCard);selected=-1;renderHand();updateGrid();hud();toast("已更換四張卡牌")};
 const catAt=(r,c)=>g?.cats.find(u=>u.hp>0&&u.r===r&&u.c===c);
 const largeEnemy=e=>e.side==="enemy"&&(e.id==="tank"||e.id.startsWith("boss"));
 const enemyHasLane=(e,r)=>r>=e.r&&r<e.r+(largeEnemy(e)?2:1);
@@ -363,6 +376,7 @@ function updateGrid(){
   cell.classList.toggle("selectable",selected>=0&&!bad);cell.classList.toggle("invalid",selected>=0&&bad);
   cell.classList.toggle("drop-target",!!drag?.allowed&&under);
   cell.classList.toggle("merge-match",!!match);cell.classList.toggle("merge-target",!!match&&under);cell.classList.toggle("merge-source",!!merging&&u===drag.source);cell.classList.toggle("merge-invalid",!!merging&&under&&!match&&u!==drag.source);
+  cell.classList.toggle("tactical-valid",!!g?.tacticMode&&tacticValid(r,c));cell.classList.toggle("tactical-area",!!g?.tacticMode&&!!hover&&tacticAreaCell(r,c,hover));cell.classList.toggle("tactical-source",!!g?.tacticMode&&u===g.transferSource&&!!u);
   cell.classList.toggle("charge-ready",u?.id==="mage"&&u.charge>=DATA.charge);let inRange=false;if(hover&&selected>=0&&g){let d=H[g.hand[selected]];inRange=c>=hover.c&&(d.id==="cannon"?c-hover.c+Math.abs(r-hover.r)<=d.range:r===hover.r&&c<=hover.c+d.range)}cell.classList.toggle("range",inRange);
   cell.setAttribute("aria-label",`第 ${r+1} 行第 ${c+1} 格${u?"，"+u.d.name+" Lv."+u.level+"，拖曳同角色合體（不限等級）":""}`)
  }
@@ -372,8 +386,62 @@ function createCat(id,r,c,level=1){
  g.cats.push(u);if(level>1)setCatLevel(u,level,true);
  ring(u.x,r+.64,"#fff7b2",.65,1.05);spark(u.x,r+.5,"#ffeca1",13);sound("deploy");return u
 }
+// One tactical consumable per non-practice match; invalid or cancelled targeting is free.
+const tacticCats=(r,c,kind)=>g.cats.filter(u=>u.hp>0&&Math.abs(u.r-r)<=1&&Math.abs(u.c-c)<=1&&(kind==="potion"?u.hp<u.maxHP-.001:u.burn?.left>0));
+const tacticFoes=r=>g.enemies.filter(e=>e.hp>0&&e.id!=="boss"&&enemyHasLane(e,r));
+const focusAt=(r,c)=>g.enemies.filter(e=>occupiedBy(e,r,c)&&!(e.invincible>0)).sort((a,b)=>Math.abs(a.x-c-.5)-Math.abs(b.x-c-.5)||a.hp-b.hp)[0];
+function transferValid(u,r,c){return u?.hp>0&&Math.abs(u.r-r)+Math.abs(u.c-c)<=3&&!catAt(r,c)&&!enemyAt(r,c)}
+function tacticValid(r,c){
+ if(!g?.tacticMode)return false;
+ switch(g.tactic){case "potion":case "purify":return tacticCats(r,c,g.tactic).length>0;
+ case "transfer":return g.transferSource?.hp>0?transferValid(g.transferSource,r,c):!!catAt(r,c);
+ case "frost":return tacticFoes(r).length>0;case "focus":return !!focusAt(r,c);default:return false}
+}
+function tacticAreaCell(r,c,at){return ["potion","purify"].includes(g.tactic)?Math.abs(r-at.r)<=1&&Math.abs(c-at.c)<=1:g.tactic==="frost"?r===at.r:r===at.r&&c===at.c}
+function updateTacticHUD(){
+ const d=SHOP[g?.tactic],tool=$("tacticTool"),hint=$("tacticHint");
+ tool.hidden=!(g?.active&&d);tool.disabled=!g?.active||!d||g.tacticUsed||g.prep>0;
+ tool.classList.toggle("targeting",!!g?.tacticMode);tool.setAttribute("aria-pressed",String(!!g?.tacticMode));
+ if(d){const img=$("tacticIcon"),src=shopArt(d.id);if(img.getAttribute("src")!==src)img.src=src;tool.title=d.name+" · "+(g.tacticUsed?"已使用":g.prep>0?"戰鬥開始後可使用":d.desc);
+ $("tacticLabel").textContent=g.tacticUsed?"已使用":g.tacticMode?"取消瞄準":d.short}
+ hint.hidden=!g?.tacticMode;if(g?.tacticMode)hint.textContent=(g.tactic==="transfer"&&g.transferSource?.hp>0?"點選 3 格內空位 · 再點原角色取消選取":d.hint)+"  ·  再點道具取消";
+}
+function cancelTactic(){if(!g?.tacticMode)return;g.tacticMode=false;g.transferSource=null;hover=null;updateTacticHUD();updateGrid()}
+function toggleTactic(){
+ if(!g?.active||paused||g.tacticUsed||!SHOP[g.tactic]||g.prep>0)return;
+ if(g.tacticMode){cancelTactic();return}
+ if(g.mode!=="practice"&&!(profile.inventory[g.tactic]>0)){toast("道具庫存不足");return}
+ cancelDrag();selected=-1;hover=null;g.tacticMode=true;g.transferSource=null;updateCardState();updateTacticHUD();updateGrid();sound("deploy")
+}
+function spendTactic(){
+ if(g.mode!=="practice"){const id=g.tactic;if(!(profile.inventory[id]>0))return false;profile.inventory[id]--;if(!profile.inventory[id]&&profile.equippedTactic===id)profile.equippedTactic="";saveProfile();g.tacticUsed=true}
+ cancelTactic();hud();return true
+}
+function tacticTap(r,c){
+ const id=g.tactic;if(!g.tacticMode||g.tacticUsed||g.prep>0)return;
+ if(g.mode!=="practice"&&!(profile.inventory[id]>0)){cancelTactic();toast("道具庫存不足");return}
+ if(id==="transfer"){
+  if(!g.transferSource?.hp||g.transferSource.hp<=0){const u=catAt(r,c);if(!u){toast("請先選擇一位仍在場的貓咪");return}g.transferSource=u;updateTacticHUD();updateGrid();return}
+  const u=g.transferSource;if(catAt(r,c)===u){g.transferSource=null;updateTacticHUD();updateGrid();return}
+  if(!transferValid(u,r,c)){toast("請選擇距離 3 格內的空位");return}
+  ring(u.x,u.r+.5,"#a18dff",.9,1.15);spark(u.x,u.r+.5,"#b6b4ff",18);u.r=r;u.c=c;u.x=c+.5;u.cast=null;ring(u.x,r+.5,"#c2a1ff",.9,1.15);spark(u.x,r+.5,"#e2d0ff",22);label(u.x,r+.25,"轉移","#e4d1ff");
+ }else if(id==="potion"||id==="purify"){
+  const units=tacticCats(r,c,id);if(!units.length){toast(id==="potion"?"範圍內沒有受傷貓咪":"範圍內沒有灼傷貓咪");return}
+  const color=id==="potion"?"#82ffab":"#e4faff";fx({type:"tacticZone",x:c+.5,y:r+.5,color,r0:Math.max(0,r-1),r1:Math.min(5,r+2),c0:Math.max(0,c-1),c1:Math.min(9,c+2),dur:1.2});
+  for(const u of units){if(id==="potion"){const heal=Math.min(u.maxHP-u.hp,u.maxHP*.35);u.hp+=heal;label(u.x,u.r+.25,"+"+Math.round(heal),color)}else{u.burn=null;label(u.x,u.r+.25,"淨化",color)}ring(u.x,u.r+.55,color,.8,.85);spark(u.x,u.r+.5,color,12)}
+ }else if(id==="frost"){
+  const foes=tacticFoes(r);if(!foes.length){toast("此行沒有可凍結的敵人 · 首領免疫");return}
+  fx({type:"tacticZone",x:4.5,y:r+.5,color:"#9ceaff",r0:r,r1:r+1,c0:0,c1:9,dur:1.4});
+  for(const e of foes){e.frozenUntil=Math.max(e.frozenUntil||0,g.clock+5);e.moving=false;ring(e.x,e.r+(largeEnemy(e)?1:.5),"#9ceaff",.85,largeEnemy(e)?1.4:.8);spark(e.x,e.r+.5,"#d1fbff",14);label(e.x,e.r+.2,"冰封 5s","#bdf4ff")}
+ }else if(id==="focus"){
+  const e=focusAt(r,c);if(!e){toast("請點選可受傷的敵人");return}
+  g.focusTarget=e;g.focusUntil=g.clock+10;ring(e.x,e.r+(largeEnemy(e)?1:.5),"#ffd56e",1.1,largeEnemy(e)?1.6:.9);label(e.x,e.r+.2,"集火 10s","#ffdfa2")
+ }else return;
+ spendTactic();sound("pickup");notice(SHOP[id].name+" · 已發動"+(g.mode==="practice"?"（免費試用）":""));updateGrid()
+}
 function tap(r,c){
  if(!g?.active||paused)return;
+ if(g.tacticMode){tacticTap(r,c);return}
  // Collectibles are separate from resource production; tap the cell that contains one.
  if(g.collectMode&&selected<0){let p=g.pickups.find(p=>p.r===r&&p.c===c);if(p){collect(p);return}}
  const u=catAt(r,c);
@@ -443,6 +511,7 @@ function tickResources(dt){
 function targetFor(u){
  const dist=e=>Math.max(0,frontX(e)-u.x)+(u.id==="cannon"?rowDistance(e,u.r):0);
  const a=g.enemies.filter(e=>e.hp>0&&(u.id==="cannon"||enemyHasLane(e,u.r))&&rearX(e)>=u.x-.35&&dist(e)<=u.d.range+.08);
+ if(g.focusUntil>g.clock&&a.includes(g.focusTarget))return g.focusTarget;
  a.sort((a,b)=>u.id==="mage"?b.x-a.x:dist(a)-dist(b));return a[0]
 }
 function damageEnemy(e,amount,u){
@@ -571,7 +640,7 @@ function catStrike(u,e,x,r){
  if(u.id==="mage"){sound("mage");ring(u.x,u.r+.56,"#dba1ff",.56,.68);shot("magic",u,tx,rr,.38+Math.abs(tx-u.x)*.04,()=>{blast(tx,rr+.51,"#cc8aff",1.3);for(const a of [...g.enemies])if(a.hp>0&&Math.abs(frontX(a)-tx)<=1.26&&(enemyHasLane(a,rr)||enemyHasLane(a,rr-1)||enemyHasLane(a,rr+1)))damageEnemy(a,powerNow*(enemyHasLane(a,rr)?1:.55),u)},d.color)}
 }
 function launchUlt(who){
- if(!g?.active||paused)return;const u=who||g.cats.find(u=>u.hp>0&&u.id==="mage"&&u.charge>=DATA.charge);if(!u||u.hp<=0||u.charge<DATA.charge){toast("法師尚未儲滿魔力");return}
+ if(!g?.active||paused)return;cancelTactic();const u=who||g.cats.find(u=>u.hp>0&&u.id==="mage"&&u.charge>=DATA.charge);if(!u||u.hp<=0||u.charge<DATA.charge){toast("法師尚未儲滿魔力");return}
  const harm=Math.round(power(u)*2.4),hitIds=new Set();
  u.charge=0;u.cast=null;u.cool=2.1;animateAction(u,1.4);sound("meteor");notice("奧義 · 流星天襲！");fx({type:"meteorSky",x:0,y:0,dur:1.75});ring(u.x,u.r+.5,"#f1c9ff",1.15,2.3);
  // Twenty falling meteors; every living foe in each lane takes one full hit.
@@ -712,6 +781,7 @@ function tickBoss(e,dt){
 }
 function tickEnemy(e,dt){
  e.age+=dt;e.appear=Math.max(0,e.appear-dt);e.hit=Math.max(0,e.hit-dt);e.action=Math.max(0,e.action-dt);if(e.hp<=0)return;
+ if(e.id!=="boss"&&e.frozenUntil>g.clock){e.moving=false;return}
  e.cool-=dt;
  if(e.id==="boss"){tickBoss(e,dt);return}
  if(e.cast){e.moving=false;e.cast.left-=dt;if(e.cast.left<=1e-8){const c=e.cast;e.cast=null;enemyStrike(e,c.target,c.kind,c)}return}
@@ -734,7 +804,7 @@ function enemyStrike(e,u,kind,cast){
  }
  if(e.id==="robot"){forwardLaser(e,e.d.range,"#ff415d",6,e.d.atk);return}
  if(e.id==="witch"){
-  if(!u||u.hp<=0)u=nearestCat(e);if(!u||u.hp<=0)return;
+  if(!u||u.hp<=0||!catsInFront(e).includes(u))u=nearestCat(e);if(!u||u.hp<=0)return;
   sound("witch");beam(e.x-.32,e.r+.41,u.x,u.r+.43,"#ff2f54",.65,8);blast(u.x,u.r+.51,"#ff4b6b",.82);damageCat(u,e.d.atk,e);
   if(u.hp>0)u.burn={left:3.01,next:1,damage:e.d.atk*.13};return
  }
@@ -742,7 +812,7 @@ function enemyStrike(e,u,kind,cast){
   sound("boss");ring(e.x-.82,e.r+1,"#ffe09c",.42,1.4);for(let r=e.r;r<=e.r+1;r++){slash(e.x-.9,r+.54,"#ffcf8a",.5,1.1,-1);blast(e.x-1.1,r+.55,"#ffc96a",.66)}
   for(const a of catsInFront(e,1))damageCat(a,e.d.atk,e);return
  }
- if(!u||u.hp<=0)return;sound("hit");slash(e.x-.23,e.r+.53,"#ffb3a0",.42,.8,-1);if(Math.abs(e.x-u.x)<=1.5)damageCat(u,e.d.atk,e)
+ if(!u||u.hp<=0)return;sound("hit");slash(e.x-.23,e.r+.53,"#ffb3a0",.42,.8,-1);if(enemyHasLane(e,u.r)&&Math.abs(e.x-u.x)<=1.5)damageCat(u,e.d.atk,e)
 }
 function fx(a){g.fx.push({...a,age:0});if(g.fx.length>190)g.fx.shift()}
 function ring(x,y,color,dur=.5,r=1){fx({type:"ring",x,y,color,dur,r})}
@@ -765,7 +835,7 @@ function showResult(win){
 function hud(){let a=g;$("energy").textContent=a?.energy??DATA.energy.initial;$("energy").setAttribute("title","能量上限 "+energyCap());$("coins").textContent=coinDisplay(profile.coins);$("coinStat").setAttribute("title","已存金幣 "+profile.coins+" · 本局獲得 "+(a?.coinsEarned||0));$("coverCoins").textContent=coinDisplay(profile.coins);$("hp").textContent=a?.home??100;$("wave").textContent=a?.mode==="practice"?"練習":a?.mode==="endless"?a.wave+"/∞":(a?.wave??1)+"/5";$("kills").textContent=a?.kills??0;$("souls").textContent=(a?.souls??0)+"/"+SOULS_NEEDED;$("soulStat").classList.toggle("soul-ready",(a?.souls??0)>=SOULS_NEEDED);$("soulStat").setAttribute("title","聖靈 "+(a?.souls??0)+"/"+SOULS_NEEDED+" · 已重生 "+(a?.soulRevives??0)+" 位聖殿騎士");$("soulStat").setAttribute("aria-label","聖靈 "+(a?.souls??0)+"/"+SOULS_NEEDED);const chefs=a?.cats.filter(u=>u.hp>0&&u.id==="chef").reduce((n,u)=>n+chefYield(u),0)||0;$("regen").textContent=a?.mode==="practice"?"無限":a?.prep>0?"布陣":a?.energy>=energyCap()?"已滿":"+"+(10+chefs)+"/5s";$("energyProgress").style.width=((a?.energyTick||0)/5*100)+"%";let t=Math.floor(a?.clock||0);$("clock").textContent=String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0");
  const frac=a?Math.min(1,a.spawned/Math.max(1,a.totalSpawn)):0;$("timeline").style.width=a?.mode==="story"?((a.wave-1+frac)/5*100)+"%":a?.mode==="endless"?(frac*100)+"%":"0%";
  const m=a?.cats.filter(u=>u.id==="mage"&&u.hp>0)||[],chrg=m.length?Math.max(...m.map(u=>u.charge)):0;$("ultimate").disabled=!(a?.active&&chrg>=DATA.charge);$("ultimate").classList.toggle("ready",chrg>=DATA.charge);$("ultimateStatus").textContent=chrg>=DATA.charge?"立即發動":m.length?Math.floor(chrg/DATA.charge*100)+"% 蓄力":"未有法師";
- $("practiceTools").hidden=!(a?.active&&a.mode==="practice");
+ $("practiceTools").hidden=!(a?.active&&a.mode==="practice");updateTacticHUD();
  const phase=$("phaseNotice"),assault=a?.assault,warning=!!a?.active&&!a.waveClear&&assault&&a.waveTime>=assault.start-3&&a.waveTime<=assault.end+.5;
  phase.hidden=!(a?.active&&(a.prep>0||warning));
  if(a?.prep>0){phase.textContent="戰前布陣 · "+Math.ceil(a.prep)+" 秒";phase.classList.remove("rush")}
@@ -860,6 +930,8 @@ function renderUnit(u){
   ctx.save();ctx.globalAlpha=.42+.2*Math.sin(u.age*10);ctx.shadowColor="#35ff8c";ctx.shadowBlur=16;ctx.strokeStyle="#a9ffbc";ctx.lineWidth=2.6;for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(x,foot-ch*(.1+i*.28),raw.w*(.8+i*.16),ch*.19,0,u.age*5+i,u.age*5+i+5.1);ctx.stroke()}ctx.restore();
   outlined((u.cast.kind==="finalRitual"?"終極":"毀滅")+" "+Math.ceil(u.cast.left)+"s",x,Math.max(12,foot-raw.h-18),clamp(ch*.19,10,20),"#caffce")
  }
+ if(u.side==="enemy"&&u.frozenUntil>g.clock){ctx.save();ctx.strokeStyle="#b8f4ff";ctx.lineWidth=Math.max(2,ch*.025);ctx.shadowColor="#9eefff";ctx.shadowBlur=12;ctx.beginPath();ctx.ellipse(x,foot-raw.h*.25,raw.w*.48,raw.h*.40,0,0,Math.PI*2);ctx.stroke();ctx.restore();outlined("❄ "+Math.ceil(u.frozenUntil-g.clock)+"s",x,foot-raw.h*.6,Math.max(10,ch*.13),"#bdf5ff")}
+ if(u.side==="enemy"&&g.focusTarget===u&&g.focusUntil>g.clock){ctx.save();ctx.strokeStyle="#ffd56e";ctx.lineWidth=Math.max(2,ch*.03);ctx.beginPath();ctx.ellipse(x,foot-raw.h*.18,raw.w*.55,raw.h*.29,0,0,Math.PI*2);ctx.stroke();ctx.restore();outlined("◎ "+Math.ceil(g.focusUntil-g.clock)+"s",x,foot-raw.h*.48,Math.max(10,ch*.13),"#ffe391")}
  if(u.burn?.left>0){ctx.save();ctx.globalAlpha=.6;ctx.shadowColor="#ff4661";ctx.shadowBlur=8;for(let i=0;i<3;i++)oval(x+(i-1)*raw.w*.2,foot-raw.h*(.3+i*.10)-Math.sin(u.age*9+i)*ch*.07,3+ch*.035,ch*.1,"#ff5a6b99");ctx.restore()}
  const d=drawSprite(spriteId,frame,u.side,x,foot,{maxHeight,rot,sx:sx*appear,sy:sy*appear,hit:u.hit>0&&Math.floor(u.hit*23)%2===0,alpha:appear,glow:u.evolveFlash>0?"#ffe394":u.id==="mage"&&u.charge>=DATA.charge?"#c78dff":undefined});
  health(u,x,foot-d.h-2,d.w);
@@ -908,6 +980,8 @@ function drawFx(f){
   for(const sign of [-1,1]){ctx.beginPath();ctx.moveTo(x,yy);ctx.quadraticCurveTo(x+sign*min*.32,yy-min*.26,x+sign*min*.3,yy+min*.08);ctx.strokeStyle="#d7fbff";ctx.lineWidth=2;ctx.stroke()}ringVisual(x,yy,min*(.16+t*.3),"#c7f6ff",1-t)
  }else if(f.type==="holyBlock"){
   ctx.globalAlpha=1-t;ctx.shadowColor="#a5f5ff";ctx.shadowBlur=16;ctx.strokeStyle="#e5ffff";ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(x,y,cw*.14,ch*.48,0,-Math.PI*.5,Math.PI*.5);ctx.stroke();ringVisual(x,y,min*(.12+t*.36),"#e0faff",1-t)
+ }else if(f.type==="tacticZone"){
+  ctx.globalAlpha=(1-t)*.42;ctx.fillStyle=f.color;ctx.fillRect(f.c0*cw,f.r0*ch,(f.c1-f.c0)*cw,(f.r1-f.r0)*ch);ctx.globalAlpha=(1-t)*.9;ctx.strokeStyle=f.color;ctx.lineWidth=clamp(min*.045,2,5);ctx.strokeRect(f.c0*cw+1,f.r0*ch+1,(f.c1-f.c0)*cw-2,(f.r1-f.r0)*ch-2);
  }else if(f.type==="artilleryArea"){
   ctx.globalAlpha=(1-t)*.32;ctx.strokeStyle="#ffe092";ctx.fillStyle="#ffbd4736";ctx.lineWidth=clamp(min*.025,1,3);
   const rad=f.r*(.55+t*.45);ctx.beginPath();ctx.moveTo(x-rad*cw,y);ctx.lineTo(x,y-rad*ch);ctx.lineTo(x+rad*cw,y);ctx.lineTo(x,y+rad*ch);ctx.closePath();ctx.stroke();ctx.fill()

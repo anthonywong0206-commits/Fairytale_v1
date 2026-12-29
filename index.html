@@ -8,7 +8,7 @@
 <section class="hand-tray" aria-label="候補角色欄，向右拖曳部署">
   <button id="deck" class="deck" title="查看角色圖鑑及牌庫"><div class="deck-back">🐾</div><small id="deckCount">8 張</small></button>
   <div id="hand" class="hand"></div>
-  <div class="tray-extra"><button id="ultimate" class="skill" disabled><span>✦</span><b>流星攻擊</b><small id="ultimateStatus">未有法師</small></button><button id="refresh" class="reroll" title="花費 10 能量刷新手牌">↻ <span>換牌 10</span></button><button id="practiceTools" class="reroll practice-tools" hidden>練習工具</button></div>
+  <div class="tray-extra"><button id="ultimate" class="skill" disabled><span>✦</span><b>流星攻擊</b><small id="ultimateStatus">未有法師</small></button><button id="tacticTool" class="tactic-tool" hidden aria-label="施放或取消戰術道具"><img id="tacticIcon" alt=""><span id="tacticLabel"></span></button><button id="refresh" class="reroll" title="花費 10 能量刷新手牌">↻ <span>換牌 10</span></button><button id="practiceTools" class="reroll practice-tools" hidden>練習工具</button></div>
 </section>
 <header class="hud">
   <button id="home" class="brand" title="主選單"><span class="brand-flower">✿</span><span><strong>童話世界</strong><small>FAIRYTALE WORLD</small></span><span class="brand-flower">✿</span></button>
@@ -29,6 +29,7 @@
  <div class="row-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
  <div class="col-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div>
  <div id="phaseNotice" class="phase-notice" hidden></div>
+ <div id="tacticHint" class="tactic-hint" role="status" hidden></div>
  <div id="announcement" class="announcement"></div>
  <div id="witchNotice" class="witch-notice" hidden>女巫詛咒 · 敵軍速度／出場 +10% · 貫穿不擋</div>
  <div id="bossNotice" class="boss-notice" hidden><span id="bossName">毀滅博士</span><div class="boss-track"><i id="bossHP"></i></div><small id="bossShield"></small></div>
