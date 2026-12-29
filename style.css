@@ -201,3 +201,11 @@
  .menu-link{margin-top:0;padding:5px 10px}.settings-list{margin:4px 0}.settings-row{padding:7px 0}.settings-row select{min-height:34px}
 }
 @media(prefers-reduced-motion:reduce){.cover-button,.mode-choice span,.difficulty-choice span{transition:none}}
+
+/* V1.7 — holy spirits, 2×2 general footprint */
+.stat.souls{color:#dffaff;background:linear-gradient(#244e72,#13264b);border-color:#98dded;white-space:nowrap;gap:4px}
+.stat.souls span{color:#bdefff;font-size:1.1em;text-shadow:0 0 7px #76d8ff}
+.stat.souls.soul-ready{border-color:#fff0ae;box-shadow:0 0 9px #ffe098a0}
+.cell.boss-cell{background:#7f46ce50!important;box-shadow:inset 0 0 0 1px #e8b3ffa0}
+@media(max-width:760px){.stat.souls{padding:3px;gap:2px}.stat.souls strong{font-size:.86em}}
+@media(max-width:650px) and (orientation:portrait){.stat.souls{flex:1.15}}

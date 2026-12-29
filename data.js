@@ -1,31 +1,34 @@
 "use strict";
 const HEROES=[
  {id:"archer",name:"弓箭手",breed:"橘貓",cost:10,role:"遠程",range:9,hp:112,atk:26,cool:1.18,color:"#f8adbf",desc:"投擲毛毛球，攻擊同一行前方敵人。"},
- {id:"guard",name:"近衛兵",breed:"灰白貓",cost:10,role:"近戰防衛",range:1,hp:310,atk:37,cool:1.05,color:"#a8deff",desc:"近距離劍擊；盾牌吸收 25% 傷害。"},
- {id:"cannon",name:"重炮手",breed:"緬因貓",cost:30,role:"重火力",range:5,hp:156,atk:105,cool:2.5,color:"#ffc15e",desc:"炮彈命中後爆炸，波及附近喪屍。"},
+ {id:"guard",name:"近衛兵",breed:"灰白貓",cost:10,role:"近戰防衛",range:1,hp:310,atk:37,cool:1.05,color:"#a8deff",desc:"近距離劍擊；盾牌吸收 25% 傷害。Lv.5 進化，死亡化為聖靈。"},
+ {id:"cannon",name:"重炮手",breed:"緬因貓",cost:30,role:"重火力",range:4,hp:156,atk:105,cool:1.45,splash:4,color:"#ffc15e",desc:"快速炮擊，攻擊前方 4 格內（可跨行），落點 4 格內範圍濺射。"},
  {id:"mage",name:"法師",breed:"暹羅貓",cost:50,role:"範圍魔法",range:9,hp:120,atk:63,cool:2.1,color:"#ce9bff",desc:"優先攻擊同一行後排；蓄力 25 秒後可發動全場流星攻擊，五行同步受到轟炸。"},
  {id:"chef",name:"伙頭兵",breed:"三花貓",cost:20,role:"能量支援",range:0,hp:145,atk:0,cool:5,color:"#ffe28b",desc:"每 5 秒完成料理，額外提供 10 能量。"}
 ];
 // Unit identity remains its base role. Evolution changes the art, stats and skills.
 const EVOLVED_HEROES=[
  {...HEROES[0],id:"evo-archer",baseId:"archer",name:"精靈弓箭手",role:"貫穿遠程",hp:180,atk:45,cool:1,range:9,color:"#87ffb2",desc:"穿雲箭貫穿同一行所有前方敵人。"},
- {...HEROES[1],id:"evo-guard",baseId:"guard",name:"聖殿騎士",role:"神聖防衛",hp:600,atk:65,cool:1,range:1,color:"#9ceaff",special:15,desc:"減傷 45%，每 15 秒產生護盾，並短暫保護上下相鄰友軍。"},
- {...HEROES[2],id:"evo-cannon",baseId:"cannon",name:"戰爭機甲",role:"全域火力",hp:280,atk:160,cool:2,range:7,color:"#ffe48e",special:20,desc:"重炮保留範圍攻擊；每 20 秒向不同戰線發射追蹤導彈。"},
- {...HEROES[3],id:"evo-mage",baseId:"mage",name:"時空大法師",role:"時空魔法",hp:220,atk:100,cool:2.1,range:9,color:"#db9dff",special:30,desc:"保留流星天襲；每 30 秒將各行最接近家園的敵人送回後方，博士僅擊退兩格。"},
- {...HEROES[4],id:"evo-chef",baseId:"chef",name:"大管家",role:"能量補給",hp:250,atk:0,cool:5,range:0,color:"#ffe28b",special:60,desc:"每 5 秒生產 20 能量；每 60 秒為最前線受傷貓咪回復 50% 最大血量。"}
+ {...HEROES[1],id:"evo-guard",baseId:"guard",name:"聖殿騎士",role:"神聖防衛",hp:600,atk:65,cool:1,range:1,color:"#9ceaff",special:15,desc:"Lv.5 進化；減傷 45%，擋住貫穿攻擊並保護身後友軍。每 15 秒產生護盾並保護上下相鄰友軍；死亡化為聖靈。"},
+ {...HEROES[2],id:"evo-cannon",baseId:"cannon",name:"戰爭機甲",role:"全域火力",hp:280,atk:160,cool:1.15,range:7,color:"#ffe48e",special:20,desc:"快速範圍炮擊，落點 4 格內濺射；每 20 秒向不同戰線發射追蹤導彈。"},
+ {...HEROES[3],id:"evo-mage",baseId:"mage",name:"時空大法師",role:"時空魔法",hp:220,atk:100,cool:2.1,range:9,color:"#db9dff",special:30,desc:"保留流星天襲；每 30 秒將各行最接近家園的敵人送回後方，博士僅擊退最多兩格。Lv.10 後每升一級冷卻減 1 秒（最短 1 秒）。"},
+ {...HEROES[4],id:"evo-chef",baseId:"chef",name:"大管家",role:"能量補給",hp:250,atk:0,cool:5,range:0,color:"#ffe28b",special:30,desc:"每 5 秒生產 20 能量；每 30 秒為最前線受傷貓咪回復 50% 最大血量。Lv.10 後每升一級冷卻減 1 秒（最短 1 秒）。"}
 ];
 const EVO=Object.fromEntries(EVOLVED_HEROES.map(a=>[a.baseId,a]));
 const XP_REWARD={zombie:1,tank:3,robot:4,witch:5,boss:10};
 const EVOLVE_AT=10;
+const evolveLevel=id=>id==="guard"?5:EVOLVE_AT;
+const specialCooldown=u=>u?.evolved&&u.d.special?Math.max(1,u.d.special-((u.id==="chef"||u.id==="mage")?Math.max(0,u.level-10):0)):0;
+const SOULS_NEEDED=20;
 const xpNeeded=level=>[0,3,4,5,7,8,9,10,11,12][level]||Math.min(30,level+3);
 const FOES=[
  {id:"zombie",name:"喪屍",hp:90,atk:22,cool:1.1,speed:.35,range:.64,desc:"基本近戰，數量制勝。"},
  {id:"tank",name:"坦克喪屍",hp:800,atk:50,cool:1.65,speed:.19,range:1,armor:.25,rows:2,cols:2,desc:"2×2 四格大型肉盾，減免 25% 傷害；重拳同時攻擊前方兩行。"},
  {id:"robot",name:"哨兵",hp:430,atk:65,cool:3.2,speed:.21,range:5,desc:"殘破機甲，蓄力發射紅色貫穿激光，攻擊前方同一行所有射程內貓咪。"},
  {id:"witch",name:"喪屍女巫",hp:260,atk:85,cool:3.5,speed:.28,range:9,desc:"後排赤紅魔光，附帶 3 秒灼傷；吸收陣亡喪屍最大血量的 1%。"},
- {id:"boss",name:"毀滅博士",hp:1650,atk:80,cool:1.65,speed:.16,range:2,rangedRange:7,rangedCool:5.2,rangedPower:.70,blockCool:6.5,desc:"初階巨斧戰士：雙頭巨斧擋格、迴旋飛斧、左右各 2 格近戰。"}
+ {id:"boss",name:"毀滅博士",hp:1650,atk:80,cool:1.65,speed:.22,range:2,rangedRange:7,rangedCool:5.2,rangedPower:.70,blockCool:6.5,rows:2,cols:2,summonCool:15,desc:"初階巨斧戰士：佔 2×2 格，後方徘徊及緩慢推進，雙行迴旋飛斧、擋格、近戰，週期召喚大量突擊喪屍。"}
 ];
-const BOSS_ADVANCED={...FOES[4],id:"boss-high",name:"毀滅博士 · 終焉主宰",hp:3200,atk:150,cool:2.65,speed:.15,range:9,rangedRange:9,desc:"進階：星核手套貫穿魔光，半血時蓄力 5 秒，一次性隨機消滅全場一半貓咪；不傷及敵軍。"};
+const BOSS_ADVANCED={...FOES[4],id:"boss-high",name:"毀滅博士 · 終焉主宰",hp:3200,atk:150,cool:2.65,speed:.22,range:2,rangedRange:9,rangedCool:2.65,summonCool:12,desc:"進階：佔 2×2 格，後方徘徊及召喚喪屍；星核手套雙行貫穿魔光，半血時蓄力 5 秒，一次性隨機消滅全場一半貓咪。"};
 // Difficulty multipliers refer to the original baseline enemy stats and spawn patterns.
 // interval: seconds between spawns multiplier; count: enemies per wave multiplier.
 const DIFFICULTIES={
