@@ -140,3 +140,6 @@
 .practice-actions{display:grid;grid-template-columns:1fr 1fr;gap:7px}.practice-actions button{margin:0!important;width:100%;min-height:42px}.practice-tools{background:#453363!important;color:#f7d8ff!important}.practice-tools[hidden]{display:none!important}
 @media(max-height:450px) and (orientation:landscape){.modal-panel{padding:10px 16px}.modal-panel h1,.modal-panel h2{margin:3px 0}.setup-grid,.practice-spawn{margin:5px 0;gap:7px}.setup-grid select,.practice-spawn select{min-height:32px;padding:4px}.setup-hint{padding:5px 8px;font-size:11px}.setup-hint strong{font-size:12px}.modal-panel .small-note{margin:5px 0}.modal-panel .setting{margin:5px 0}.practice-actions button{min-height:34px}}
 .practice-actions button{min-width:0!important;padding-inline:4px}
+
+/* Enemy footprint and phase HUD (V1.4). */
+.cell.tank-cell{background:#aa51cf2d!important;box-shadow:inset 0 0 0 1px #bb80ffb0}.boss-notice{left:18%;right:18%}.boss-notice .boss-track{min-width:22px}.boss-notice small{color:#ffd9f8}@media(max-width:650px) and (orientation:portrait){.boss-notice{left:2%;right:2%;font-size:9px}}
