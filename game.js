@@ -11,7 +11,9 @@ let audioEnabled=true,ac=null,music=null;
 let best=0;try{best=Number(localStorage.getItem("fairytale-world-best")||0);audioEnabled=localStorage.getItem("fairytale-world-mute")!=="1"}catch{}
 const CONFIG=DIFFICULTIES;
 const MAX_ENEMIES=120;
-let lastSetup={difficulty:"alert",mode:"story",collectMode:false};
+let lastSetup={difficulty:"alert",mode:"story",collectMode:false},defaultRate=1;
+try{const p=JSON.parse(localStorage.getItem("fairytale-world-preferences")||"{}")||{};if(CONFIG[p.difficulty])lastSetup.difficulty=p.difficulty;if(MODES[p.mode])lastSetup.mode=p.mode;lastSetup.collectMode=p.collectMode===true;if([1,1.5,2].includes(p.rate))defaultRate=p.rate}catch{}
+function savePreferences(){try{localStorage.setItem("fairytale-world-preferences",JSON.stringify({...lastSetup,rate:defaultRate}))}catch{}}
 let records={};try{records=JSON.parse(localStorage.getItem("fairytale-world-records")||"{}")||{}}catch{}
 const difficultyOptions=chosen=>Object.entries(CONFIG).map(([id,d])=>`<option value="${id}"${id===chosen?" selected":""}>${d.name}</option>`).join("");
 const modeOptions=chosen=>Object.entries(MODES).map(([id,d])=>`<option value="${id}"${id===chosen?" selected":""}>${d.name}</option>`).join("");
@@ -20,6 +22,9 @@ const recordFor=(mode,difficulty)=>records[recordKey(mode,difficulty)]||{wave:0,
 
 const INITIAL=DATA.deck.slice(0,4);
 const crystalPath=path("crystal.webp");
+const coverPath=path("cover.webp");
+$("coverArt").src=coverPath;
+$("coverScreen").style.setProperty("--cover","url('"+coverPath+"')");
 $("fieldBg").style.backgroundImage="url('"+path("field.webp")+"')";
 $("fieldBg").style.setProperty("--field","url('"+path("field.webp")+"')");
 $("game").style.setProperty("--field","url('"+path("field.webp")+"')");
@@ -41,27 +46,57 @@ function sound(k){
  }catch{}
 }
 function musicState(){if(!audioEnabled||paused||!g?.active){music?.pause();return}try{if(!music){music=new Audio(path("music.mp3"));music.loop=true;music.volume=.19}music.play().catch(()=>{})}catch{}}
-$("sound").textContent=audioEnabled?"♫":"♩";
-$("sound").addEventListener("click",()=>{audioEnabled=!audioEnabled;$("sound").textContent=audioEnabled?"♫":"♩";$("sound").ariaPressed=String(audioEnabled);try{localStorage.setItem("fairytale-world-mute",audioEnabled?"0":"1")}catch{}musicState();if(audioEnabled)sound("deploy")});
+function syncAudio(){ $("sound").textContent=audioEnabled?"♫":"♩";$("sound").setAttribute("aria-pressed",String(audioEnabled)); }
+function setAudio(v){audioEnabled=!!v;syncAudio();try{localStorage.setItem("fairytale-world-mute",audioEnabled?"0":"1")}catch{}musicState();if(audioEnabled)sound("deploy")}
+syncAudio();
+$("sound").addEventListener("click",()=>setAudio(!audioEnabled));
+function setSpeed(v,persist=false){if(![1,1.5,2].includes(v))return;rate=v;$("speed").textContent=rate+"×";if(persist){defaultRate=v;savePreferences()}}
 function notice(msg){$("announcement").textContent=msg;$("announcement").classList.add("show");clearTimeout(announceTimer);announceTimer=setTimeout(()=>$("announcement").classList.remove("show"),2500)}
 function toast(msg){$("toast").textContent=msg;$("toast").classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").classList.remove("show"),1900)}
-function show(markup,which){cancelDrag();screen=which;paused=true;$("modalPanel").innerHTML=markup;$("modal").hidden=false;$("pause").textContent="▶";musicState()}
-function close(){screen="battle";paused=false;$("modal").hidden=true;$("pause").textContent="Ⅱ";last=performance.now();musicState()}
+function show(markup,which){
+ cancelDrag();screen=which;paused=true;
+ $("coverScreen").hidden=!!g;$("coverScreen").inert=true;$("game").inert=true;
+ $("modalPanel").innerHTML=markup;$("modal").hidden=false;$("modal").classList.toggle("cover-modal",!g);
+ $("modalPanel").classList.toggle("selection-panel",which==="setup");
+ $("modalPanel").classList.toggle("settings-panel",which==="settings");
+ $("modal").setAttribute("aria-label",({setup:"選擇遊戲模式及難度",settings:"遊戲設定",guide:"角色圖鑑",pause:"戰鬥暫停",practice:"練習工具",result:"戰鬥結果"})[which]||"遊戲選單");
+ $("pause").textContent="▶";musicState();
+ const first=$("modalPanel").querySelector("h1,h2,button");if(first){first.setAttribute("tabindex","-1");first.focus({preventScroll:true})}
+}
+function close(){
+ screen="battle";paused=false;$("modal").hidden=true;$("coverScreen").hidden=true;$("coverScreen").inert=true;$("game").inert=false;$("pause").textContent="Ⅱ";last=performance.now();musicState()
+}
 function setupHint(){
- const mode=$("mode")?.value||lastSetup.mode, difficulty=$("difficulty")?.value||lastSetup.difficulty,d=CONFIG[difficulty]||CONFIG.alert,m=MODES[mode]||MODES.story;
- const r=recordFor(mode,difficulty);
+ const {mode,difficulty}=lastSetup,d=CONFIG[difficulty]||CONFIG.alert,m=MODES[mode]||MODES.story,r=recordFor(mode,difficulty);
  const panel=$("setupHint");if(panel)panel.innerHTML=`<strong>${m.desc}</strong><span>敵軍血量 ${Math.round(d.hp*100)}% · 攻擊 ${Math.round(d.atk*100)}% · 數量 ${Math.round(d.count*100)}% · 出場間隔 ${Math.round(d.interval*100)}%</span>${mode==="practice"?"":"<small>本難度最佳：第 "+r.wave+" 波 · 擊殺 "+r.kills+"</small>"}`
 }
 function startMenu(){
- if(g)g.active=false;g=null;selected=-1;hover=null;renderHand();updateGrid();hud();
- show(`<div class="sub">FAIRYTALE WORLD</div><h1>童話世界</h1><p class="menu-intro">櫻花庭園 · 第一章<br>召喚貓咪軍團，合體進化，擊退毀滅博士。</p>
- <div class="setup-grid"><label>遊戲模式 <select id="mode">${modeOptions(lastSetup.mode)}</select></label><label>難度 <select id="difficulty">${difficultyOptions(lastSetup.difficulty)}</select></label></div>
- <div id="setupHint" class="setup-hint"></div>
- <div class="setting"><label>額外晶球 <select id="collectMode"><option value="off"${!lastSetup.collectMode?" selected":""}>關閉</option><option value="on"${lastSetup.collectMode?" selected":""}>手動收集</option></select></label></div>
- <button class="action" data-action="start">開始戰鬥</button><button class="secondary" data-action="guide">角色圖鑑</button><p class="small-note">5×9 戰場 · 拖卡部署，拖相同角色同級合體 · Lv.10 自動進化</p>`,"menu");
+ if(g)g.active=false;cancelDrag();g=null;selected=-1;hover=null;renderHand();updateGrid();hud();
+ screen="menu";paused=true;$("modal").hidden=true;$("modalPanel").innerHTML="";$("coverScreen").hidden=false;$("coverScreen").inert=false;$("game").inert=true;$("pause").textContent="▶";musicState();
+}
+const MODE_DETAILS={story:["劇情模式","五波攻勢 · 守護家園"],endless:["無盡模式","無限波次 · 挑戰紀錄"],practice:["練習模式","自由召喚 · 無限能量"]};
+function setupMenu(){
+ const modes=Object.keys(MODES).map(id=>`<label class="mode-choice"><input type="radio" name="mode" value="${id}"${id===lastSetup.mode?" checked":""}><span><b>${MODE_DETAILS[id][0]}</b><small>${MODE_DETAILS[id][1]}</small></span></label>`).join("");
+ const levels=Object.entries(CONFIG).map(([id,d],i)=>`<label class="difficulty-choice difficulty-${i}"><input type="radio" name="difficulty" value="${id}"${id===lastSetup.difficulty?" checked":""}><span>${d.name}</span></label>`).join("");
+ show(`<h2>選擇遊戲模式</h2><fieldset class="menu-field"><legend>模式</legend><div class="mode-options">${modes}</div></fieldset>
+ <fieldset class="menu-field"><legend>難度</legend><div class="difficulty-options">${levels}</div></fieldset>
+ <div id="setupHint" class="setup-hint" aria-live="polite"></div>
+ <div class="menu-actions"><button class="secondary" data-action="home">返回</button><button class="action" data-action="start">開始戰鬥</button></div>
+ <button class="menu-link" data-action="guide">角色圖鑑</button>`,"setup");
  setupHint()
 }
-function pauseMenu(){if(!g?.active){startMenu();return}show(`<h2>戰鬥暫停</h2><p>${MODES[g.mode].name} · ${g.conf.name} · ${g.mode==="practice"?"自由練習":"第 "+g.wave+" 波"}</p><button class="action" data-action="resume">繼續戰鬥</button>${g.mode==="practice"?'<button class="secondary" data-action="practice">練習工具</button>':""}<button class="secondary" data-action="guide">角色圖鑑</button><button class="secondary" data-action="restart">重新開始</button><button class="secondary" data-action="home">主選單</button>`,"pause")}
+function settingsMenu(){
+ const active=!!g?.active;
+ show(`<h2>遊戲設定</h2><div class="settings-list">
+ <label class="settings-row"><span><b>音樂及音效</b><small>遊戲背景音樂與戰鬥音效</small></span><select id="settingAudio"><option value="on"${audioEnabled?" selected":""}>開啟</option><option value="off"${!audioEnabled?" selected":""}>關閉</option></select></label>
+ <label class="settings-row"><span><b>遊戲速度</b><small>預設戰鬥速度</small></span><select id="settingSpeed">${[1,1.5,2].map(n=>`<option value="${n}"${n===defaultRate?" selected":""}>${n}×</option>`).join("")}</select></label>
+ <label class="settings-row"><span><b>額外晶球收集</b><small>掉落能量晶球，點擊收集${active?"；下局生效":""}</small></span><select id="settingCrystals"><option value="off"${!lastSetup.collectMode?" selected":""}>關閉</option><option value="on"${lastSetup.collectMode?" selected":""}>開啟</option></select></label>
+ </div><div class="menu-actions"><button class="secondary" data-action="fullscreen">全螢幕</button><button class="action" data-action="settings-back">完成</button></div><button class="menu-link" data-action="guide">角色圖鑑</button>`,"settings")
+}
+function pauseMenu(){
+ if(!g?.active){startMenu();return}
+ show(`<h2>戰鬥暫停</h2><p>${MODES[g.mode].name} · ${g.conf.name} · ${g.mode==="practice"?"自由練習":"第 "+g.wave+" 波"}</p><button class="action" data-action="resume">繼續戰鬥</button>${g.mode==="practice"?'<button class="secondary" data-action="practice">練習工具</button>':""}<button class="secondary" data-action="settings">設定</button><button class="secondary" data-action="guide">角色圖鑑</button><button class="secondary" data-action="restart">重新開始</button><button class="secondary" data-action="home">主選單</button>`,"pause")
+}
 function practiceMenu(){
  if(!g?.active||g.mode!=="practice")return;
  show(`<h2>練習模式</h2><p>自由召喚敵人測試角色與技能。能量維持 999，家園無敵。</p>
@@ -87,25 +122,44 @@ function practiceAction(action){
  if(action==="practice-charge"){const m=g.cats.filter(u=>u.hp>0&&u.id==="mage");if(!m.length){toast("請先部署法師");return}m.forEach(u=>u.charge=DATA.charge);hud();close();notice("法師奧義全滿");return}
  if(action==="practice-clear"){g.enemies=[];g.corpses=g.corpses.filter(u=>u.side!=="enemy");g.shots=[];g.fx=[];for(const u of g.cats)u.cast=null;close();hud();updateGrid();notice("已清除敵軍")}
 }
+let guideReturn="menu";
 function guide(){
+ guideReturn=screen;
  const listing=(title,items,isCat)=>`<h2>${title}</h2><div class="roster">${items.map(d=>`<div class="unit-guide"><img src="${path(d.id+"-0.webp")}" alt=""><div><b>${d.name}${isCat?" · "+d.cost+" 能量":""}</b><small>${isCat?"射程 "+(d.range||"支援")+(d.range?" 格 · ":" · "):""}${d.desc}${isCat?"":" · HP "+d.hp+" · ATK "+d.atk}</small></div></div>`).join("")}</div>`;
- show(listing("貓咪軍團",HEROES,true)+listing("Lv.10 自動進化",EVOLVED_HEROES,false)+listing("喪屍軍團",[...FOES,BOSS_ADVANCED],false)+`<p>起始 20 能量，每 5 秒回復 10。每位伙頭兵每 5 秒額外回復 10，大管家額外回復 20。部署一張手牌後自動補一張，擊殺不同敵人獲得 1–10 經驗，伙頭兵生產亦獲經驗。拖曳兩隻相同角色且等級相同的已部署貓咪至一起，等級相加、回復全血；Lv.10 或以上自動進化，無需金幣。法師儲力 25 秒後點擊「流星攻擊」，轟炸全部五行。毀滅博士初階能擋格、飛斧及雙側近戰；進階手套發射貫穿魔光，半血開始一次性湮滅蓄力。坦克同時佔兩行兩列，流星及範圍技能每次只對同一個坦克造成一次傷害。若開啟額外晶球，點擊發光晶球額外收集 5 能量。</p><button class="action" data-action="${g?.active?"resume":"home"}">${g?.active?"返回戰鬥":"返回主選單"}</button>`,"guide")
+ show(listing("貓咪軍團",HEROES,true)+listing("Lv.10 自動進化",EVOLVED_HEROES,false)+listing("喪屍軍團",[...FOES,BOSS_ADVANCED],false)+`<p>起始 20 能量，每 5 秒回復 10。每位伙頭兵每 5 秒額外回復 10，大管家額外回復 20。部署一張手牌後自動補一張，擊殺不同敵人獲得 1–10 經驗，伙頭兵生產亦獲經驗。拖曳兩隻相同角色且等級相同的已部署貓咪至一起，等級相加、回復全血；Lv.10 或以上自動進化，無需金幣。法師儲力 25 秒後點擊「流星攻擊」，轟炸全部五行。毀滅博士初階能擋格、飛斧及雙側近戰；進階手套發射貫穿魔光，半血開始一次性湮滅蓄力。坦克同時佔兩行兩列，流星及範圍技能每次只對同一個坦克造成一次傷害。若開啟額外晶球，點擊發光晶球額外收集 5 能量。</p><button class="action" data-action="guide-back">返回</button>`,"guide")
 }
-$("modalPanel").addEventListener("change",e=>{if(e.target.id==="mode"||e.target.id==="difficulty")setupHint()});
-$("modalPanel").addEventListener("click",e=>{const a=e.target.closest("[data-action]")?.dataset.action;if(!a)return;if(a==="start")start($("difficulty").value,$("collectMode").value==="on",$("mode").value);if(a==="resume")close();if(a==="home")startMenu();if(a==="guide")guide();if(a==="restart")start(g.difficulty,g.collectMode,g.mode);if(a==="practice")practiceMenu();if(a.startsWith("practice-"))practiceAction(a)});
+function returnFromGuide(){if(guideReturn==="settings")settingsMenu();else if(guideReturn==="setup")setupMenu();else if(guideReturn==="pause"&&g?.active)pauseMenu();else if(g?.active)close();else startMenu()}
+$("coverPlay").addEventListener("click",()=>{if(screen==="menu"){sound("deploy");setupMenu()}});
+$("coverSettings").addEventListener("click",()=>{if(screen==="menu"){sound("deploy");settingsMenu()}});
+$("modalPanel").addEventListener("change",e=>{
+ const el=e.target;
+ if(el.name==="mode"&&MODES[el.value]){lastSetup.mode=el.value;savePreferences();setupHint()}
+ if(el.name==="difficulty"&&CONFIG[el.value]){lastSetup.difficulty=el.value;savePreferences();setupHint()}
+ if(el.id==="settingAudio")setAudio(el.value==="on");
+ if(el.id==="settingSpeed")setSpeed(Number(el.value),true);
+ if(el.id==="settingCrystals"){lastSetup.collectMode=el.value==="on";savePreferences()}
+});
+$("modalPanel").addEventListener("click",e=>{
+ const a=e.target.closest("[data-action]")?.dataset.action;if(!a)return;
+ if(a==="start"){const mode=$("modalPanel").querySelector('input[name="mode"]:checked')?.value||lastSetup.mode,difficulty=$("modalPanel").querySelector('input[name="difficulty"]:checked')?.value||lastSetup.difficulty;start(difficulty,lastSetup.collectMode,mode)}
+ if(a==="resume")close();if(a==="home")startMenu();if(a==="guide")guide();if(a==="guide-back")returnFromGuide();
+ if(a==="settings")settingsMenu();if(a==="settings-back"){if(g?.active)pauseMenu();else startMenu()}
+ if(a==="fullscreen")$("full").onclick();
+ if(a==="restart"&&g)start(g.difficulty,lastSetup.collectMode,g.mode);if(a==="practice")practiceMenu();if(a.startsWith("practice-"))practiceAction(a)
+});
 $("practiceTools").onclick=()=>practiceMenu();
 $("home").onclick=()=>g?.active?pauseMenu():startMenu();
 $("pause").onclick=()=>g?.active?(paused?close():pauseMenu()):startMenu();
 $("deck").onclick=guide;$("help").onclick=guide;
-$("speed").onclick=()=>{rate=rate===1?1.5:rate===1.5?2:1;$("speed").textContent=rate+"×"};
+$("speed").onclick=()=>setSpeed(rate===1?1.5:rate===1.5?2:1);
 $("full").onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen();return}if(document.documentElement.webkitRequestFullscreen){document.documentElement.webkitRequestFullscreen();return}toast("此瀏覽器限制全螢幕，建議橫向遊玩或加入主畫面")}catch{toast("此瀏覽器限制全螢幕，建議橫向遊玩")}};
-document.addEventListener("keydown",e=>{if(e.target.tagName==="SELECT")return;if(e.key==="Escape"){if(g?.active)(paused?close():pauseMenu());return}if(paused)return;if(/^[1-4]$/.test(e.key)){e.preventDefault();select(+e.key-1)}if(e.code==="Space"){e.preventDefault();launchUlt()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(screen==="settings"){if(g?.active)pauseMenu();else startMenu()}else if(screen==="setup")startMenu();else if(screen==="guide")returnFromGuide();else if(g?.active)(paused?close():pauseMenu());return}if(e.target.tagName==="SELECT"||e.target.tagName==="INPUT"||paused)return;if(/^[1-4]$/.test(e.key)){e.preventDefault();select(+e.key-1)}if(e.code==="Space"){e.preventDefault();launchUlt()}});
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function start(difficulty="alert",collectMode=false,mode="story"){
  difficulty=({easy:"drill",normal:"alert",hard:"terror"})[difficulty]||difficulty;if(!CONFIG[difficulty])difficulty="alert";if(!MODES[mode])mode="story";
- const conf=CONFIG[difficulty];lastSetup={difficulty,mode,collectMode};
+ const conf=CONFIG[difficulty];lastSetup={difficulty,mode,collectMode};savePreferences();
  g={active:true,difficulty,mode,conf,collectMode,energy:mode==="practice"?DATA.energy.cap:DATA.energy.initial,energyTick:0,home:100,kills:0,hand:[...INITIAL],deck:[...DATA.deck.slice(4)],discard:[],cats:[],enemies:[],corpses:[],shots:[],fx:[],particles:[],pickups:[],clock:0,wave:1,waveTime:0,between:0,schedule:[],totalSpawn:0,spawned:0,lastHud:0,pickupTimer:8,score:0,waveClear:false,bossEntries:0,bossKills:0};
- selected=-1;hover=null;rate=1;$("speed").textContent="1×";if(mode!=="practice")makeWave(1);renderHand();hud();updateGrid();close();sound("deploy");notice(mode==="practice"?"自由練習 · 點左側練習工具":MODES[mode].name+" · "+conf.name+" · 第 1 波")
+ selected=-1;hover=null;setSpeed(defaultRate);if(mode!=="practice")makeWave(1);renderHand();hud();updateGrid();close();sound("deploy");notice(mode==="practice"?"自由練習 · 點左側練習工具":MODES[mode].name+" · "+conf.name+" · 第 1 波")
 }
 function generateWave(w){
  const base=[6,10,12,15,17][Math.min(w-1,4)]+(g.mode==="endless"?Math.max(0,w-5)*2.3:0);

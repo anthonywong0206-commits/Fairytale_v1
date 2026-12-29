@@ -4,7 +4,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#102342"><meta name="description" content="童話世界：日系動漫貓咪卡牌策略塔防">
 <title>童話世界 | FAIRYTALE WORLD</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<main class="game" id="game">
+<main class="game" id="game" inert>
 <section class="hand-tray" aria-label="候補角色欄，向右拖曳部署">
   <button id="deck" class="deck" title="查看角色圖鑑及牌庫"><div class="deck-back">🐾</div><small id="deckCount">8 張</small></button>
   <div id="hand" class="hand"></div>
@@ -31,7 +31,16 @@
 </section>
 <footer class="footer sr-status"><span id="status" aria-live="polite">拖曳卡牌部署；同角色同級貓咪拖合升級</span></footer>
 </main>
-<div class="modal" id="modal" role="dialog" aria-modal="true"><div class="modal-panel" id="modalPanel"></div></div>
+<section class="cover-screen" id="coverScreen" aria-label="童話世界主選單">
+ <div class="cover-stage">
+  <img class="cover-art" id="coverArt" width="1672" height="941" alt="童話世界 FAIRYTALE WORLD：櫻花庭園中，貓咪軍團與喪屍軍團對峙" draggable="false">
+  <div class="cover-actions">
+   <button class="cover-button cover-play" id="coverPlay" type="button"><span aria-hidden="true">▶</span> 開始遊戲</button>
+   <button class="cover-button cover-settings" id="coverSettings" type="button"><span aria-hidden="true">⚙</span> 設定</button>
+  </div>
+ </div>
+</section>
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="遊戲選單" hidden><div class="modal-panel" id="modalPanel"></div></div>
 <div class="drag-preview" id="dragPreview" aria-hidden="true" hidden><img id="dragArt" alt="" draggable="false"><b id="dragLabel"></b></div>
 <div class="toast" id="toast" role="status"></div>
 <script src="data.js"></script><script src="game.js"></script>
