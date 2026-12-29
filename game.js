@@ -11,6 +11,10 @@ let audioEnabled=true,ac=null,music=null;
 let best=0;try{best=Number(localStorage.getItem("fairytale-world-best")||0);audioEnabled=localStorage.getItem("fairytale-world-mute")!=="1"}catch{}
 const CONFIG=DIFFICULTIES;
 const MAX_ENEMIES=120;
+const WITCH_AURA=1.10,BOSS_IMMUNITY=20,DESTRUCTION_CHARGE=5,FINAL_CHARGE=10;
+const witchAura=()=>!!g?.enemies.some(e=>e.id==="witch"&&e.hp>0);
+const armySpeed=()=>witchAura()?WITCH_AURA:1;
+const isRitual=c=>c?.kind==="destruction"||c?.kind==="finalRitual";
 let lastSetup={difficulty:"alert",mode:"story",collectMode:false},defaultRate=1;
 try{const p=JSON.parse(localStorage.getItem("fairytale-world-preferences")||"{}")||{};if(CONFIG[p.difficulty])lastSetup.difficulty=p.difficulty;if(MODES[p.mode])lastSetup.mode=p.mode;lastSetup.collectMode=p.collectMode===true;if([1,1.5,2].includes(p.rate))defaultRate=p.rate}catch{}
 function savePreferences(){try{localStorage.setItem("fairytale-world-preferences",JSON.stringify({...lastSetup,rate:defaultRate}))}catch{}}
@@ -101,7 +105,7 @@ function practiceMenu(){
  if(!g?.active||g.mode!=="practice")return;
  show(`<h2>練習模式</h2><p>自由召喚敵人測試角色與技能。能量維持 999，家園無敵。</p>
  <div class="practice-spawn"><label>敵軍 <select id="practiceEnemy">${[...FOES,BOSS_ADVANCED].map(d=>`<option value="${d.id}">${d.id==="boss"?"毀滅博士 · 巨斧戰士":d.name}</option>`).join("")}</select></label><label>行數 <select id="practiceLane">${[1,2,3,4,5].map(n=>`<option value="${n-1}"${n===3?" selected":""}>第 ${n} 行</option>`).join("")}</select></label></div>
- <div class="practice-actions"><button class="action" data-action="practice-spawn">召喚指定敵人</button><button class="secondary" data-action="practice-horde">全場基本喪屍 ×10</button><button class="secondary" data-action="practice-charge">法師蓄力全滿</button><button class="secondary" data-action="practice-clear">清除敵人</button><button class="secondary" data-action="practice-souls">測試聖靈 +20</button></div>
+ <div class="practice-actions"><button class="action" data-action="practice-spawn">召喚指定敵人</button><button class="secondary" data-action="practice-horde">全場基本喪屍 ×10</button><button class="secondary" data-action="practice-charge">法師蓄力全滿</button><button class="secondary" data-action="practice-clear">清除敵人</button><button class="secondary" data-action="practice-souls">測試聖靈 +20</button><button class="secondary" data-action="practice-ritual">測試毀滅法陣</button><button class="secondary" data-action="practice-final">測試終極法陣</button></div>
  <div class="practice-spawn"><label>貓咪 <select id="practiceHero">${HEROES.map(d=>`<option value="${d.id}">${d.name}</option>`).join("")}</select></label><label>等級 <select id="practiceLevel">${[1,2,4,5,8,9,10,11,16,20,30,39].map(n=>`<option value="${n}"${n===5?" selected":""}>Lv.${n}</option>`).join("")}</select></label></div><button class="secondary" data-action="practice-cat">部署測試貓咪（使用上方行數）</button>
  <p class="small-note">毀滅博士同時只可存在一個；擊倒或清除後即可再召喚；坦克與博士佔兩行，選第 5 行會使用第 4、5 行。練習可指定博士位置及直接測試聖靈召回。</p><button class="secondary" data-action="resume">返回戰鬥</button>`,"practice")
 }
@@ -121,13 +125,18 @@ function practiceAction(action){
  if(action==="practice-souls"){g.souls+=SOULS_NEEDED;g.soulOrigin={r:clamp(Number($("practiceLane").value)||0,0,4),c:0};close();resolveSouls();hud();return}
  if(action==="practice-horde"){for(let r=0;r<5;r++)for(let j=0;j<2;j++)spawn("zombie",r,8.7-j*.8);close();notice("練習 · 基本喪屍群");return}
  if(action==="practice-charge"){const m=g.cats.filter(u=>u.hp>0&&u.id==="mage");if(!m.length){toast("請先部署法師");return}m.forEach(u=>u.charge=DATA.charge);hud();close();notice("法師奧義全滿");return}
+ if(action==="practice-ritual"||action==="practice-final"){
+  const e=g.enemies.find(z=>z.id==="boss"&&z.hp>0);if(!e){toast("請先召喚毀滅博士");return}
+  const final=action==="practice-final";e.invincible=0;e.hp=e.maxHP*(final?.1:.5);e.ultUsed=false;e.finalUsed=false;e.cast=null;
+  close();beginRitual(e,final);hud();return
+ }
  if(action==="practice-clear"){g.enemies=[];g.corpses=g.corpses.filter(u=>u.side!=="enemy");g.shots=[];g.fx=[];for(const u of g.cats)u.cast=null;close();hud();updateGrid();notice("已清除敵軍")}
 }
 let guideReturn="menu";
 function guide(){
  guideReturn=screen;
  const listing=(title,items,isCat)=>`<h2>${title}</h2><div class="roster">${items.map(d=>`<div class="unit-guide"><img src="${path(d.id+"-0.webp")}" alt=""><div><b>${d.name}${isCat?" · "+d.cost+" 能量":""}</b><small>${isCat?"射程 "+(d.range||"支援")+(d.range?" 格 · ":" · "):""}${d.desc}${isCat?"":" · HP "+d.hp+" · ATK "+d.atk}</small></div></div>`).join("")}</div>`;
- show(listing("貓咪軍團",HEROES,true)+listing("自動進化 · 近衛兵 Lv.5／其他 Lv.10",EVOLVED_HEROES,false)+listing("喪屍軍團",[...FOES,BOSS_ADVANCED],false)+`<p>起始 20 能量，每 5 秒回復 10。每位伙頭兵每 5 秒額外回復 10，大管家額外回復 20。部署一張手牌後自動補一張，擊殺不同敵人獲得 1–10 經驗，伙頭兵生產亦獲經驗。拖曳兩隻相同職業的已部署貓咪至一起，無論等級是否相同皆可合體，等級相加、回復全血。近衛兵 Lv.5 進化成聖殿騎士，其他貓咪 Lv.10 進化。近衛兵或聖殿騎士死亡獲得 1 聖靈，累積 20 自動召回 Lv.5 聖殿騎士；合體不產生聖靈。法師儲力 25 秒後點擊「流星攻擊」，轟炸全部五行。毀滅博士及坦克均佔 2×2 格。博士隨機由相鄰兩行登場，在後方徘徊、雙行遠攻及召喚喪屍突擊；初階擋格及飛斧，進階半血開始一次性湮滅蓄力。聖殿騎士可擋下哨兵激光、博士飛斧及貫穿魔光，保護同一行身後的友軍。大型敵人每次範圍攻擊只受一次傷害。若開啟額外晶球，點擊發光晶球額外收集 5 能量。</p><button class="action" data-action="guide-back">返回</button>`,"guide")
+ show(listing("貓咪軍團",HEROES,true)+listing("自動進化 · 近衛兵 Lv.5／其他 Lv.10",EVOLVED_HEROES,false)+listing("喪屍軍團",[...FOES,BOSS_ADVANCED],false)+`<p>起始 20 能量，每 5 秒回復 10。每位伙頭兵每 5 秒額外回復 10，大管家額外回復 20。部署一張手牌後自動補一張，擊殺不同敵人獲得 1–10 經驗，伙頭兵生產亦獲經驗。拖曳兩隻相同職業的已部署貓咪至一起，無論等級是否相同皆可合體，等級相加、回復全血。近衛兵 Lv.5 進化成聖殿騎士，其他貓咪 Lv.10 進化。近衛兵或聖殿騎士死亡獲得 1 聖靈，累積 20 自動召回 Lv.5 聖殿騎士；合體不產生聖靈。法師儲力 25 秒後點擊「流星攻擊」，轟炸全部五行。毀滅博士及坦克均佔 2×2 格。博士隨機由相鄰兩行登場，在後方徘徊、雙行遠攻及召喚喪屍突擊；初階擋格及飛斧，兩階段博士均登場無敵 20 秒；半血啟動一次 4×4 毀滅法陣，5 秒後吞噬區內我方；最後 10% 血量啟動終極法陣，10 秒後敵我全場吞噬，博士也會陣亡。倒數期間擊倒博士可解除法陣。聖殿騎士平時可阻擋貫穿攻擊；女巫在場時詛咒使貫穿阻擋失效，同時提升敵軍出現頻率及移動速度 10%（不疊加）。大型敵人每次範圍攻擊只受一次傷害。若開啟額外晶球，點擊發光晶球額外收集 5 能量。</p><button class="action" data-action="guide-back">返回</button>`,"guide")
 }
 function returnFromGuide(){if(guideReturn==="settings")settingsMenu();else if(guideReturn==="setup")setupMenu();else if(guideReturn==="pause"&&g?.active)pauseMenu();else if(g?.active)close();else startMenu()}
 $("coverPlay").addEventListener("click",()=>{if(screen==="menu"){sound("deploy");setupMenu()}});
@@ -159,7 +168,7 @@ function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random
 function start(difficulty="alert",collectMode=false,mode="story"){
  difficulty=({easy:"drill",normal:"alert",hard:"terror"})[difficulty]||difficulty;if(!CONFIG[difficulty])difficulty="alert";if(!MODES[mode])mode="story";
  const conf=CONFIG[difficulty];lastSetup={difficulty,mode,collectMode};savePreferences();
- g={active:true,difficulty,mode,conf,collectMode,energy:mode==="practice"?DATA.energy.cap:DATA.energy.initial,energyTick:0,home:100,kills:0,hand:[...INITIAL],deck:[...DATA.deck.slice(4)],discard:[],cats:[],enemies:[],corpses:[],shots:[],fx:[],particles:[],pickups:[],clock:0,wave:1,waveTime:0,between:0,schedule:[],totalSpawn:0,spawned:0,lastHud:0,pickupTimer:8,score:0,waveClear:false,bossEntries:0,bossKills:0,souls:0,soulOrigin:null,soulRevives:0};
+ g={active:true,difficulty,mode,conf,collectMode,energy:mode==="practice"?DATA.energy.cap:DATA.energy.initial,energyTick:0,home:100,kills:0,hand:[...INITIAL],deck:[...DATA.deck.slice(4)],discard:[],cats:[],enemies:[],corpses:[],shots:[],fx:[],particles:[],pickups:[],clock:0,wave:1,waveTime:0,between:0,schedule:[],totalSpawn:0,spawned:0,lastHud:0,pickupTimer:8,score:0,waveClear:false,bossEntries:0,bossKills:0,souls:0,soulOrigin:null,soulRevives:0,soulLockUntil:0};
  selected=-1;hover=null;$("status").textContent=dragTip;setSpeed(defaultRate);if(mode!=="practice")makeWave(1);renderHand();hud();updateGrid();close();sound("deploy");notice(mode==="practice"?"自由練習 · 點左側練習工具":MODES[mode].name+" · "+conf.name+" · 第 1 波")
 }
 function generateWave(w){
@@ -326,14 +335,14 @@ function spawn(id,r,x=8.82,scale=1){
   x=([row,row+1].some(lane=>catAt(lane,7)||catAt(lane,8)))?9.3:8;
  }
  if(id==="tank"&&x===8.82)x=9.3; // enter from the right, never spawn on top of a defender
- const e={uid:++serial,id,d,r:row,x:clamp(x,.4,id==="tank"||id==="boss"?9.35:8.85),hp,maxHP:hp,shield,maxShield:shield,age:0,cool:.45,hit:0,action:0,actionMax:1,moving:true,walk:0,side:"enemy",appear:.35,cast:null,bossForm,ultUsed:false,block:0,blockCooldown:2.4,axeFlight:0,rangedCooldown:1.5,patrolAnchor:clamp(x,5.65,8),patrolDir:-1,summonCooldown:5,summonCount:0,chargeRush:0};
+ const e={uid:++serial,id,d,r:row,x:clamp(x,.4,id==="tank"||id==="boss"?9.35:8.85),hp,maxHP:hp,shield,maxShield:shield,age:0,cool:.45,hit:0,action:0,actionMax:1,moving:true,walk:0,side:"enemy",appear:.35,cast:null,bossForm,ultUsed:false,finalUsed:false,invincible:id==="boss"?BOSS_IMMUNITY:0,invHitAt:-10,block:0,blockCooldown:2.4,axeFlight:0,rangedCooldown:1.5,patrolAnchor:clamp(x,5.65,8),patrolDir:-1,summonCooldown:5,summonCount:0,chargeRush:0};
  g.enemies.push(e);ring(Math.min(e.x,8.82),e.r+(id==="tank"||id==="boss"?1.65:.65),id==="boss"?"#e7a2ff":"#b389ee",.5,.65);
- if(id==="boss")notice("毀滅博士 · "+(bossForm==="glove"?"終焉主宰":"巨斧戰士")+" 登場！");
+ if(id==="boss")notice("毀滅博士 · "+(bossForm==="glove"?"終焉主宰":"巨斧戰士")+" 登場！ · 無敵 20 秒");
  return e
 }
 function waveTime(dt){
  if(g.mode==="practice")return;
- if(!g.waveClear){g.waveTime+=dt;
+ if(!g.waveClear){g.waveTime+=dt*armySpeed();
  while(g.schedule.length&&g.schedule[0].at<=g.waveTime){let s=g.schedule[0];if(!spawn(s.id,s.r))break;g.schedule.shift();g.spawned++}
  if(!g.schedule.length&&!g.enemies.some(e=>e.hp>0)){g.waveClear=true;g.between=3;notice("第 "+g.wave+" 波已守住！")}
  }else{g.between-=dt;if(g.between<=0){if(g.mode==="story"&&g.wave>=DATA.waves){finish(true)}else makeWave(g.wave+1)}}
@@ -355,14 +364,16 @@ function targetFor(u){
  a.sort((a,b)=>u.id==="mage"?b.x-a.x:dist(a)-dist(b));return a[0]
 }
 function damageEnemy(e,amount,u){
- if(!e||e.hp<=0)return;let harm=amount*(1-(e.d.armor||0));
+ if(!e||e.hp<=0)return;
+ if(e.invincible>0){if(g.clock-e.invHitAt>=.55){e.invHitAt=g.clock;label(e.x,e.r+.15,"無敵","#c5ffdf");ring(e.x,e.r+1,"#91ffd7",.3,1.35)}return}
+ let harm=amount*(1-(e.d.armor||0));
  if(e.id==="boss"&&e.bossForm==="axe"&&e.block>0){harm*=u?.id==="guard"?.65:.30;fx({type:"blockSpark",x:e.x-.42,y:e.r+.45,dur:.34});label(e.x,e.r+.12,"擋格","#ffe491");sound("guard")}
  if(e.shield>0){const n=Math.min(e.shield,harm);e.shield-=n;harm-=n;ring(e.x,e.r+.45,"#d7a6ff",.32,.58);if(e.shield<=0){label(e.x,e.r+.12,"破盾","#ffd1ff");spark(e.x,e.r+.46,"#db8cff",19)}}e.hp-=harm;e.hit=.25;label(e.x,e.r+.16,Math.round(harm)||"盾","#fff1c4");
  if(e.hp<=0){
   e.hp=0;g.kills++;g.score+=Math.round(e.d.hp);if(u){while(u.mergedInto)u=u.mergedInto;if(u.hp>0){u.kills++;grantXP(u,XP_REWARD[e.id]||1)}}
   for(const w of g.enemies)if(w.id==="witch"&&w.hp>0&&w!==e){const amt=e.maxHP*.01;w.hp=Math.min(w.maxHP,w.hp+amt);beam(e.x,e.r+.45,w.x,w.r+.43,"#76f5c0",.28,2);label(w.x,w.r+.14,"+"+Math.max(1,Math.round(amt)),"#8dffb7")}
-  corpse(e);spark(e.x,e.r+.6,"#d3a5e9",14);if(g.collectMode&&g.kills%3===0)pickup(e.x,e.r);if(e.id==="boss"){g.bossKills++;notice("毀滅博士已倒下！");ring(e.x,e.r+.5,"#fff1cc",.8,2.7)}
- }
+  corpse(e);spark(e.x,e.r+.6,"#d3a5e9",14);if(g.collectMode&&g.kills%3===0)pickup(e.x,e.r);if(e.id==="boss"){const interrupted=isRitual(e.cast);e.cast=null;g.bossKills++;notice(interrupted?"毀滅博士已倒下 · 法陣解除！":"毀滅博士已倒下！");ring(e.x,e.r+.5,"#fff1cc",.8,2.7)}
+ }else if(e.id==="boss")checkBossRitual(e);
 }
 function damageCat(u,n,e){
  if(!u||u.hp<=0)return;
@@ -373,11 +384,12 @@ function damageCat(u,n,e){
 }
 function killCat(u,dissolve=false){
  if(!u||u.deadHandled||u.mergedInto)return;u.deadHandled=true;u.hp=0;u.cast=null;
- if(dissolve){fx({type:"dissolve",x:u.x,y:u.r+.5,dur:.85,id:unitArt(u),r:u.r});spark(u.x,u.r+.45,"#c692ff",22);spark(u.x,u.r+.45,"#ffe0af",10)}
+ if(dissolve){fx({type:"dissolve",x:u.x,y:u.r+.5,dur:.85,id:unitArt(u),r:u.r,side:"cat"});spark(u.x,u.r+.45,"#79ffaa",22);spark(u.x,u.r+.45,"#ffe0af",10)}
  else{corpse(u);spark(u.x,u.r+.55,"#ffce96",12);label(u.x,u.r+.15,"失守","#ffd3cb")}
  if(u.id==="guard"){g.souls++;g.soulOrigin={r:u.r,c:u.c};fx({type:"soulRise",x:u.x,y:u.r+.6,dur:1.3});spark(u.x,u.r+.45,"#b2fbff",14);label(u.x,u.r+.12,"聖靈 +1","#d6ffff");hud()}
 }
 function resolveSouls(){
+ if(g?.clock<g.soulLockUntil)return;
  while(g?.active&&g.souls>=SOULS_NEEDED){
   const origin=g.soulOrigin||{r:2,c:0},spots=[];
   for(let r=0;r<5;r++)for(let c=0;c<9;c++)if(!catAt(r,c)&&!enemyAt(r,c))spots.push({r,c});
@@ -423,13 +435,13 @@ function activateSpecial(u){
   }
  }else if(u.id==="mage"){
   const chosen=[],seen=new Set();
-  for(let r=0;r<5;r++){const a=g.enemies.filter(e=>e.hp>0&&enemyHasLane(e,r)&&e.x<8.1&&!seen.has(e.uid)).sort((a,b)=>frontX(a)-frontX(b))[0];if(a){chosen.push(a);seen.add(a.uid)}}
+  for(let r=0;r<5;r++){const a=g.enemies.filter(e=>e.hp>0&&!(e.invincible>0)&&enemyHasLane(e,r)&&e.x<8.1&&!seen.has(e.uid)).sort((a,b)=>frontX(a)-frontX(b))[0];if(a){chosen.push(a);seen.add(a.uid)}}
   if(!chosen.length)return false;
   animateAction(u,.9);sound("witch");notice("時空大法師 · 時空放逐！");
   for(const e of chosen){
    let from=e.x,to=e.id==="boss"?Math.min(8.05,e.x+2):e.id==="tank"?8.05:8.8;
    // Do not cancel the timed boss ultimate; displacement still applies.
-   if(e.cast?.kind!=="annihilate")e.cast=null;e.x=Math.max(from,to);if(e.id==="boss")e.patrolAnchor=clamp(e.x,5.65,8);e.appear=.35;e.moving=true;
+   if(!isRitual(e.cast))e.cast=null;e.x=Math.max(from,to);if(e.id==="boss")e.patrolAnchor=clamp(e.x,5.65,8);e.appear=.35;e.moving=!isRitual(e.cast);
    fx({type:"portal",x:from,y:e.r+.6,dur:.7});fx({type:"portal",x:e.x,y:e.r+.6,dur:.85});beam(from,e.r+.5,e.x,e.r+.5,"#d4a1ff",.42,4);label(e.x,e.r+.14,"時空放逐","#f7d8ff");
   }
  }else if(u.id==="chef"){
@@ -495,17 +507,52 @@ function catsInFront(e,range=e.d.range){const x=frontX(e);return g.cats.filter(u
 function nearestCat(e){return catsInFront(e)[0]}
 function bossMeleeTargets(e){return g.cats.filter(u=>u.hp>0&&enemyHasLane(e,u.r)&&Math.abs(u.x-e.x)<=2.001)}
 function bossRangedTarget(e){return catsInFront(e,e.d.rangedRange).at(-1)}
-function beginAnnihilation(e){
- if(e.hp<=0||e.ultUsed||e.bossForm!=="glove"||e.cast?.kind==="annihilate")return;
- e.moving=false;e.cast={kind:"annihilate",left:5,total:5};animateAction(e,5);sound("doom");notice("警告 · 毀滅博士正在蓄力生命湮滅！");label(e.x,e.r+.17,"生命湮滅 · 5s","#f5ceff")
+function inRitualArea(u,a){return u.r>=a.r&&u.r<a.r+a.rows&&u.c>=a.c&&u.c<a.c+a.cols}
+function chooseRitualArea(){
+ const options=[];const living=g.cats.filter(u=>u.hp>0);
+ for(let r=0;r<=1;r++)for(let c=0;c<=5;c++){
+  const a={r,c,rows:4,cols:4},victims=living.filter(u=>inRitualArea(u,a));
+  options.push({...a,count:victims.length,levels:victims.reduce((n,u)=>n+u.level,0),tie:Math.random()});
+ }
+ options.sort((a,b)=>b.count-a.count||b.levels-a.levels||b.tie-a.tie);return options[0]
 }
-function executeAnnihilation(e){
- if(e.hp<=0||e.ultUsed||e.bossForm!=="glove")return;
- e.ultUsed=true;const alive=g.cats.filter(u=>u.hp>0),victims=shuffle([...alive]).slice(0,Math.floor(alive.length/2));
- sound("doom");fx({type:"annihilation",x:e.x,y:e.r+.42,dur:1.1});ring(e.x,e.r+.6,"#f3b4ff",.9,3.5);notice("生命湮滅！ "+victims.length+" 名貓咪消失");
- for(const u of victims)killCat(u,true)
+function beginRitual(e,final=false){
+ if(e.hp<=0||e.invincible>0||(final?e.finalUsed:e.ultUsed))return false;
+ if(!final&&e.finalUsed)return false;
+ const total=final?FINAL_CHARGE:DESTRUCTION_CHARGE;
+ const area=final?{r:0,c:0,rows:5,cols:9}:chooseRitualArea();
+ if(final)e.finalUsed=true;else e.ultUsed=true;
+ e.moving=false;e.block=0;e.axeFlight=0;e.cast={kind:final?"finalRitual":"destruction",left:total,total,area};
+ animateAction(e,total);sound("doom");
+ notice(final?"終極法陣 · 10 秒內擊倒博士，否則全場同歸於盡！":"毀滅法陣 · 4×4 區域將在 5 秒後吞噬！");
+ return true
 }
-function isPierceBlocker(u){return u.id==="guard"&&u.evolved&&u.hp>0}
+function checkBossRitual(e){
+ if(e.hp<=0||e.invincible>0)return false;
+ if(!e.finalUsed&&e.hp<=e.maxHP*.10)return beginRitual(e,true);
+ if(!e.ultUsed&&!e.finalUsed&&e.hp<=e.maxHP*.5)return beginRitual(e);
+ return false
+}
+function executeRitual(e,c){
+ if(e.hp<=0||!c?.area)return;
+ const final=c.kind==="finalRitual",a=c.area;
+ const cats=g.cats.filter(u=>u.hp>0&&(final||inRitualArea(u,a)));
+ const enemies=final?g.enemies.filter(z=>z.hp>0):[];
+ g.soulLockUntil=Math.max(g.soulLockUntil,g.clock+1.5);
+ for(const u of cats)killCat(u,true);
+ if(final){
+  for(const z of enemies){
+   z.hp=0;z.cast=null;z.deadHandled=true;
+   fx({type:"dissolve",x:z.x,y:z.r+(largeEnemy(z)?1:.5),dur:1.1,id:z.id==="boss"&&z.bossForm==="glove"?"boss-high":z.id,r:z.r,side:"enemy"});
+   spark(z.x,z.r+(largeEnemy(z)?1:.5),"#8bffbd",10)
+  }
+  g.shots=[];g.bossKills++;
+ }
+ sound("doom");fx({type:"ritualBurst",x:a.c+a.cols/2,y:a.r+a.rows/2,area:a,final,dur:1.15});
+ notice(final?"終極法陣引爆 · 所有在場單位與博士同歸於盡！":"毀滅法陣 · "+cats.length+" 名貓咪被吞噬！");
+ hud();updateGrid()
+}
+function isPierceBlocker(u){return u.id==="guard"&&u.evolved&&u.hp>0&&!witchAura()}
 function pierceBlockFX(u){fx({type:"holyBlock",x:u.x+.28,y:u.r+.48,dur:.5});label(u.x,u.r+.14,"神聖阻擋","#c8f7ff");spark(u.x,u.r+.45,"#c9f7ff",12);sound("guard")}
 function throwAxe(e){
  if(e.hp<=0)return;sound("boss");const start=frontX(e)-.12,end=Math.max(-.3,start-e.d.rangedRange),travel=Math.max(.15,start-end),vel=travel/.65;
@@ -552,10 +599,10 @@ function summonHorde(e){
  if(actual){e.summonCount+=actual;notice("毀滅博士 · 亡靈軍團衝陣！ ×"+actual);ring(e.x,e.r+1,"#d5a1ff",.9,2.1);sound("summon")}
 }
 function patrolBoss(e,dt){
- e.patrolAnchor=Math.max(5.65,e.patrolAnchor-.026*g.conf.speed*dt);
+ e.patrolAnchor=Math.max(5.65,e.patrolAnchor-.026*g.conf.speed*armySpeed()*dt);
  const lo=e.patrolAnchor-.57,hi=Math.min(8.08,e.patrolAnchor+.56);
  if(e.x<=lo+.015)e.patrolDir=1;else if(e.x>=hi-.015)e.patrolDir=-1;
- const wanted=clamp(e.x+e.patrolDir*e.d.speed*g.conf.speed*dt,Math.min(lo,e.x),Math.max(hi,e.x));
+ const wanted=clamp(e.x+e.patrolDir*e.d.speed*g.conf.speed*armySpeed()*dt,Math.min(lo,e.x),Math.max(hi,e.x));
  let next=wanted;
  // A 2x2 body can't travel through defenders in either occupied lane.
  for(const u of g.cats)if(u.hp>0&&enemyHasLane(e,u.r)){
@@ -565,9 +612,11 @@ function patrolBoss(e,dt){
  e.moving=Math.abs(next-e.x)>.00001;if(e.moving)e.walk+=dt;else e.patrolDir*=-1;e.x=next
 }
 function tickBoss(e,dt){
- e.rangedCooldown-=dt;e.blockCooldown-=dt;e.summonCooldown-=dt;e.block=Math.max(0,e.block-dt);e.axeFlight=Math.max(0,e.axeFlight-dt);
- if(e.bossForm==="glove"&&!e.ultUsed&&e.hp<=e.maxHP*.5&&e.cast?.kind!=="annihilate"){beginAnnihilation(e);return}
- if(e.cast){e.moving=false;e.cast.left-=dt;if(e.cast.left<=0){const c=e.cast;e.cast=null;enemyStrike(e,c.target,c.kind)}return}
+ e.rangedCooldown-=dt;e.blockCooldown-=dt;e.summonCooldown-=dt*armySpeed();e.block=Math.max(0,e.block-dt);e.axeFlight=Math.max(0,e.axeFlight-dt);
+ if(e.hp<=0)return;
+ if(e.invincible>0){e.invincible=Math.max(0,e.invincible-dt);if(e.invincible<=1e-8){e.invincible=0;label(e.x,e.r+.12,"無敵解除","#cdffe1");notice("毀滅博士 · 無敵解除！")}}
+ if(checkBossRitual(e))return;
+ if(e.cast){e.moving=false;e.cast.left-=dt;if(e.cast.left<=1e-8){const c=e.cast;e.cast=null;enemyStrike(e,c.target,c.kind,c)}return}
  if(e.block>0||e.axeFlight>0){e.moving=false;return}
  if(e.summonCooldown<=0){
   e.summonCooldown=e.d.summonCool;e.moving=false;animateAction(e,1.4);e.cast={kind:"summon",left:1.05,total:1.05};
@@ -583,18 +632,18 @@ function tickEnemy(e,dt){
  e.age+=dt;e.appear=Math.max(0,e.appear-dt);e.hit=Math.max(0,e.hit-dt);e.action=Math.max(0,e.action-dt);if(e.hp<=0)return;
  e.cool-=dt;
  if(e.id==="boss"){tickBoss(e,dt);return}
- if(e.cast){e.moving=false;e.cast.left-=dt;if(e.cast.left<=0){const c=e.cast;e.cast=null;enemyStrike(e,c.target,c.kind)}return}
+ if(e.cast){e.moving=false;e.cast.left-=dt;if(e.cast.left<=1e-8){const c=e.cast;e.cast=null;enemyStrike(e,c.target,c.kind,c)}return}
  const u=nearestCat(e);
  if(u){e.moving=false;if(e.cool<=0){const wind=e.id==="robot"?.85:e.id==="witch"?.66:.25;animateAction(e,wind+.52);e.cast={kind:e.id,target:u,left:wind,total:wind};e.cool=e.d.cool}return}
  e.moving=true;e.walk+=dt;const blocker=g.cats.filter(u=>u.hp>0&&enemyHasLane(e,u.r)&&u.x<e.x&&u.x>=frontX(e)-.8).sort((a,b)=>b.x-a.x)[0];
  e.chargeRush=Math.max(0,(e.chargeRush||0)-dt);
- e.x-=e.d.speed*g.conf.speed*(e.chargeRush>0?1.55:1)*dt;if(blocker)e.x=Math.max(e.x,blocker.x+(largeEnemy(e)?1.0:.44));
+ e.x-=e.d.speed*g.conf.speed*armySpeed()*(e.chargeRush>0?1.55:1)*dt;if(blocker)e.x=Math.max(e.x,blocker.x+(largeEnemy(e)?1.0:.44));
  if(frontX(e)<-.15){e.hp=0;e.leaked=true;if(g.mode!=="practice"){g.home=Math.max(0,g.home-(e.id==="robot"?18:e.id==="tank"?25:10));label(.35,e.r+.15,"家園受損","#ff9f9f");notice("家園遭到攻擊！")}else label(.35,e.r+.15,"練習 · 安全","#b4f8ff");hud()}
 }
-function enemyStrike(e,u,kind){
+function enemyStrike(e,u,kind,cast){
  if(e.hp<=0)return;
  if(e.id==="boss"){
-  if(kind==="annihilate"){executeAnnihilation(e);return}
+  if(kind==="destruction"||kind==="finalRitual"){executeRitual(e,cast);return}
   if(kind==="summon"){summonHorde(e);return}
   if(kind==="axe"){throwAxe(e);return}
   if(kind==="gloveBeam"){forwardLaser(e,9,"#ce74ff",9,e.d.atk);return}
@@ -627,7 +676,7 @@ function hud(){let a=g;$("energy").textContent=a?.energy??20;$("hp").textContent
  const frac=a?Math.min(1,a.spawned/Math.max(1,a.totalSpawn)):0;$("timeline").style.width=a?.mode==="story"?((a.wave-1+frac)/5*100)+"%":a?.mode==="endless"?(frac*100)+"%":"0%";
  const m=a?.cats.filter(u=>u.id==="mage"&&u.hp>0)||[],chrg=m.length?Math.max(...m.map(u=>u.charge)):0;$("ultimate").disabled=!(a?.active&&chrg>=DATA.charge);$("ultimate").classList.toggle("ready",chrg>=DATA.charge);$("ultimateStatus").textContent=chrg>=DATA.charge?"立即發動":m.length?Math.floor(chrg/DATA.charge*100)+"% 蓄力":"未有法師";
  $("practiceTools").hidden=!(a?.active&&a.mode==="practice");
- const boss=a?.enemies.find(e=>e.id==="boss"&&e.hp>0);$("bossNotice").hidden=!boss;if(boss){$("bossHP").style.width=100*boss.hp/boss.maxHP+"%";$("bossName").textContent=boss.bossForm==="glove"?"毀滅博士 · 終焉":"毀滅博士 · 巨斧";$("bossShield").textContent=boss.cast?.kind==="annihilate"?"湮滅 "+Math.ceil(boss.cast.left)+"s":boss.cast?.kind==="summon"?"召喚中":boss.block>0?"擋格中":boss.axeFlight>0?"雙行飛斧":"召喚 "+Math.max(0,Math.ceil(boss.summonCooldown))+"s"}updateCardState()
+ const boss=a?.enemies.find(e=>e.id==="boss"&&e.hp>0);$("witchNotice").hidden=!witchAura();$("bossNotice").hidden=!boss;$("bossNotice").classList.toggle("ritual-active",!!boss&&isRitual(boss.cast));$("bossNotice").classList.toggle("boss-immune",!!boss&&boss.invincible>0);if(boss){$("bossHP").style.width=100*boss.hp/boss.maxHP+"%";$("bossName").textContent=boss.bossForm==="glove"?"毀滅博士 · 終焉":"毀滅博士 · 巨斧";$("bossShield").textContent=boss.invincible>0?"無敵 "+Math.ceil(boss.invincible)+"s":isRitual(boss.cast)?(boss.cast.kind==="finalRitual"?"終極法陣 ":"毀滅法陣 ")+Math.ceil(boss.cast.left)+"s":boss.cast?.kind==="summon"?"召喚中":boss.block>0?"擋格中":boss.axeFlight>0?"雙行飛斧":"召喚 "+Math.max(0,Math.ceil(boss.summonCooldown))+"s"}updateCardState()
 }
 function tick(dt){
  if(!g?.active||paused)return;g.clock+=dt;tickResources(dt);waveTime(dt);
@@ -699,9 +748,14 @@ function renderUnit(u){
  if(u.id==="boss"&&u.block>0){
   ctx.save();ctx.translate(x,foot-raw.h*.48);ctx.shadowColor="#f9e1ad";ctx.shadowBlur=12;ctx.strokeStyle="#ffe5a1";ctx.lineWidth=clamp(ch*.044,2,5);ctx.beginPath();ctx.ellipse(0,0,raw.w*.64,raw.h*.52,0,u.age*15,u.age*15+Math.PI*1.55);ctx.stroke();ctx.strokeStyle="#b783ff";ctx.beginPath();ctx.ellipse(0,0,raw.w*.56,raw.h*.46,0,-u.age*11,-u.age*11+Math.PI);ctx.stroke();ctx.restore()
  }
- if(u.id==="boss"&&u.cast?.kind==="annihilate"){
-  ctx.save();ctx.globalAlpha=.42+.2*Math.sin(u.age*10);ctx.shadowColor="#d596ff";ctx.shadowBlur=16;ctx.strokeStyle="#f4c6ff";ctx.lineWidth=2.6;for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(x,foot-ch*(.1+i*.28),raw.w*(.8+i*.16),ch*.19,0,u.age*5+i,u.age*5+i+5.1);ctx.stroke()}ctx.restore();
-  outlined("湮滅 "+Math.ceil(u.cast.left)+"s",x,Math.max(12,foot-raw.h-18),clamp(ch*.19,10,20),"#ffd9ff")
+ if(u.id==="witch"&&!isCat){ctx.save();ctx.strokeStyle="#db7fff";ctx.shadowColor="#b655f7";ctx.shadowBlur=13;ctx.lineWidth=2;ctx.globalAlpha=.65;ctx.beginPath();ctx.ellipse(x,foot-2,cw*.5,ch*.13,0,u.age*4,u.age*4+Math.PI*1.7);ctx.stroke();ctx.restore()}
+ if(isCat&&u.id==="guard"&&u.evolved&&witchAura()){outlined("穿透失效",x,Math.max(10,foot-raw.h-13),clamp(ch*.13,8,13),"#ffb5ff")}
+ if(u.id==="boss"&&u.invincible>0){
+  ctx.save();ctx.translate(x,foot-raw.h*.48);ctx.globalAlpha=.8;ctx.strokeStyle="#9fffda";ctx.shadowColor="#95ffcb";ctx.shadowBlur=17;ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(0,0,raw.w*.65,raw.h*.57,0,0,Math.PI*2);ctx.stroke();ctx.strokeStyle="#fff3b9";ctx.beginPath();ctx.ellipse(0,0,raw.w*.71,raw.h*.6,0,u.age*3,u.age*3+Math.PI*1.35);ctx.stroke();ctx.restore()
+ }
+ if(u.id==="boss"&&isRitual(u.cast)){
+  ctx.save();ctx.globalAlpha=.42+.2*Math.sin(u.age*10);ctx.shadowColor="#35ff8c";ctx.shadowBlur=16;ctx.strokeStyle="#a9ffbc";ctx.lineWidth=2.6;for(let i=0;i<3;i++){ctx.beginPath();ctx.ellipse(x,foot-ch*(.1+i*.28),raw.w*(.8+i*.16),ch*.19,0,u.age*5+i,u.age*5+i+5.1);ctx.stroke()}ctx.restore();
+  outlined((u.cast.kind==="finalRitual"?"終極":"毀滅")+" "+Math.ceil(u.cast.left)+"s",x,Math.max(12,foot-raw.h-18),clamp(ch*.19,10,20),"#caffce")
  }
  if(u.burn?.left>0){ctx.save();ctx.globalAlpha=.6;ctx.shadowColor="#ff4661";ctx.shadowBlur=8;for(let i=0;i<3;i++)oval(x+(i-1)*raw.w*.2,foot-raw.h*(.3+i*.10)-Math.sin(u.age*9+i)*ch*.07,3+ch*.035,ch*.1,"#ff5a6b99");ctx.restore()}
  const d=drawSprite(spriteId,frame,u.side,x,foot,{maxHeight,rot,sx:sx*appear,sy:sy*appear,hit:u.hit>0&&Math.floor(u.hit*23)%2===0,alpha:appear,glow:u.evolveFlash>0?"#ffe394":u.id==="mage"&&u.charge>=DATA.charge?"#c78dff":undefined});
@@ -753,11 +807,12 @@ function drawFx(f){
   const px=mix(f.x,f.tx,t)*cw,py=mix(f.y,f.ty,t)*ch;ctx.globalAlpha=(1-t)*.88;line(x,y,px,py,"#fff1a0",4);drawSprite(f.id,0,"cat",px,py+ch*.42,{alpha:1-t,glow:"#ffdfa1",sx:1-t*.45,sy:1-t*.45})
  }else if(f.type==="evolutionBurst"){
   const strength=Math.sin(t*Math.PI);ctx.globalAlpha=.26*strength;ctx.fillStyle="#ffecaa";ctx.fillRect(x-cw*.52,0,cw*1.04,HH);ctx.globalAlpha=.9*(1-t);ringVisual(x,y,min*(.30+t*1.4),"#ffe49f",1-t);for(let i=0;i<10;i++){const a=i*Math.PI*.2;line(x+Math.cos(a)*min*t*.3,y+Math.sin(a)*min*t*.3,x+Math.cos(a)*min*(.45+t),y+Math.sin(a)*min*(.45+t),"#fff5bb",2)}
- }else if(f.type==="annihilation"){
-  ctx.globalAlpha=Math.sin(t*Math.PI)*.46;ctx.fillStyle="#8339b2";ctx.fillRect(0,0,W,HH);ctx.globalAlpha=(1-t)*.6;ctx.fillStyle="#e3bdff";ctx.fillRect(0,0,W,HH);
-  ringVisual(x,y,Math.min(W*1.2,60+t*W), "#f3d5ff",1-t)
+ }else if(f.type==="ritualBurst"){
+  const a=f.area;ctx.globalAlpha=Math.sin(t*Math.PI)*.63;ctx.fillStyle="#154d28";ctx.fillRect(a.c*cw,a.r*ch,a.cols*cw,a.rows*ch);ctx.globalAlpha=(1-t)*.57;ctx.fillStyle="#b9ffbb";ctx.fillRect(a.c*cw,a.r*ch,a.cols*cw,a.rows*ch);ringVisual(x,y,Math.min(W,HH)*(.12+t*.8),"#92ffb2",1-t)
  }else if(f.type==="dissolve"){
-  drawSprite(f.id,0,"cat",x,(f.r+.96)*ch,{alpha:Math.max(0,1-t*1.65),sy:1-t*.20,glow:"#d8a0ff"});for(let i=0;i<8;i++){let a=i*Math.PI/4+t*2;ctx.globalAlpha=1-t;oval(x+Math.cos(a)*cw*.53*t,y+Math.sin(a)*ch*.4*t-ch*.25*t,2.5,2.5,"#dfabff")}
+  const big=f.side==="enemy"&&largeEnemy(f);
+  drawSprite(f.id,0,f.side||"cat",x,(f.r+(big?1.96:.96))*ch+ch*t*.18,{alpha:Math.max(0,1-t*1.5),sx:1-t*.45,sy:1-t*.65,glow:"#8aff9d"});
+  for(let i=0;i<10;i++){const a=i*Math.PI/5+t*5;ctx.globalAlpha=1-t;oval(x+Math.cos(a)*cw*.8*(1-t),y+Math.sin(a)*ch*.65*(1-t)+ch*.45*t,2.5,2.5,"#9effb2")}
  }else if(f.type==="blockSpark"){
   ringVisual(x,y,min*(.25+t*.45),"#fce4a2",1-t);for(let i=0;i<5;i++){let a=i*Math.PI*.4;line(x,y,x+Math.cos(a)*min*t*.7,y+Math.sin(a)*min*t*.7,"#ffd79a",1.8)}
  }else if(f.type==="meteorMark"||f.type==="portal"){
@@ -776,12 +831,29 @@ function drawFx(f){
  else if(f.type==="ultimate"){ctx.globalAlpha=Math.sin(t*Math.PI)*.28;ctx.fillStyle=c;ctx.fillRect(0,0,W,HH);ctx.globalAlpha=1-t;ctx.shadowColor=c;ctx.shadowBlur=12;for(let i=0;i<5;i++){let yy=(i+.48)*ch;line(0,yy,W,yy,c,Math.max(2,8*Math.sin(t*Math.PI)));line(0,yy,W,yy,"#ffffff",2)}for(let i=0;i<9;i++){let xx=(i+.5)*cw;ctx.strokeStyle=c;ctx.lineWidth=2;ctx.beginPath();ctx.arc(xx,(Math.floor(i/2)+.5)*ch,cw*.1+cw*.2*t,0,Math.PI*2);ctx.stroke()}}
  ctx.restore()
 }
+function drawRitual(c){
+ const a=c.area,x=a.c*cw,y=a.r*ch,w=a.cols*cw,h=a.rows*ch,final=c.kind==="finalRitual",pulse=.5+.5*Math.sin((c.total-c.left)*(final?8:5));
+ ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
+ const cx=x+w/2,cy=y+h/2,rx=w*.47,ry=h*.46,phase=(c.total-c.left)*1.05;
+ const grad=ctx.createRadialGradient(cx,cy,0,cx,cy,Math.max(rx,ry));
+ grad.addColorStop(0,"#063b1bba");grad.addColorStop(.55,"#24d45255");grad.addColorStop(1,"#0c5b2b65");
+ ctx.fillStyle=grad;ctx.fillRect(x,y,w,h);
+ ctx.shadowColor="#5cff9d";ctx.shadowBlur=12;ctx.lineWidth=clamp(Math.min(cw,ch)*.04,1.5,4);
+ ctx.strokeStyle="#60ff99";ctx.globalAlpha=.65+.3*pulse;ctx.strokeRect(x+2,y+2,w-4,h-4);
+ for(let r=a.r;r<a.r+a.rows;r++)for(let col=a.c;col<a.c+a.cols;col++){ctx.globalAlpha=.28+.18*pulse;ctx.strokeRect(col*cw+2,r*ch+2,cw-4,ch-4)}
+ ctx.globalAlpha=.85;ctx.translate(cx,cy);ctx.scale(rx,ry);ctx.lineWidth=3/Math.max(rx,ry);
+ for(const rad of [1,.86,.56,.21]){ctx.beginPath();ctx.arc(0,0,rad,0,Math.PI*2);ctx.stroke()}
+ for(let i=0;i<12;i++){const t=phase+i*Math.PI/6;ctx.beginPath();ctx.moveTo(Math.cos(t)*.87,Math.sin(t)*.87);ctx.lineTo(Math.cos(t+.15)*.98,Math.sin(t+.15)*.98);ctx.lineTo(Math.cos(t+.3)*.87,Math.sin(t+.3)*.87);ctx.stroke()}
+ for(const k of [0,1]){ctx.beginPath();for(let i=0;i<=3;i++){const z=phase*.35+k*Math.PI+i*Math.PI*2/3;const x=Math.cos(z)*.79,y=Math.sin(z)*.79;if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke()}
+ ctx.restore()
+}
 function draw(){
- ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,HH);if(!g)return;const shake=g.fx.find(f=>f.type==="annihilation"&&f.age<.33);if(shake){const p=1-shake.age/.33;ctx.translate(Math.sin(shake.age*92)*3*p,Math.cos(shake.age*79)*2*p)}
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,HH);if(!g)return;const shake=g.fx.find(f=>f.type==="ritualBurst"&&f.age<.33);if(shake){const p=1-shake.age/.33;ctx.translate(Math.sin(shake.age*92)*3*p,Math.cos(shake.age*79)*2*p)}
  for(const c of g.corpses){let t=c.age/c.dur;drawSprite(c.id,c.frame,c.side,c.x*cw,(c.r+(largeEnemy(c)?1.92:.92))*ch+ch*.16*t,{alpha:1-t,rot:(c.side==="cat"?-.8:.8)*t,sx:1,sy:1-.35*t})}
  for(const f of g.fx)if(["meteorMark","portal","meteorSky"].includes(f.type))drawFx(f);
- const charging=g.enemies.find(e=>e.hp>0&&e.cast?.kind==="annihilate");if(charging){ctx.save();ctx.globalAlpha=.12+.06*Math.sin(charging.age*7);ctx.fillStyle="#401b70";ctx.fillRect(0,0,W,HH);ctx.restore()}
+ const charging=g.enemies.find(e=>e.hp>0&&isRitual(e.cast));if(charging)drawRitual(charging.cast);
  const units=[...g.cats,...g.enemies].filter(u=>u.hp>0).sort((a,b)=>(a.r+(largeEnemy(a)?1:0))-(b.r+(largeEnemy(b)?1:0))||a.x-b.x);for(const u of units)renderUnit(u);
+ if(charging){const c=charging.cast,a=c.area;outlined((c.kind==="finalRitual"?"終極法陣":"毀滅法陣")+" · "+Math.max(1,Math.ceil(c.left))+"s",(a.c+a.cols/2)*cw,(a.r+.32)*ch,clamp(ch*.22,12,25),"#ccffd9")}
  for(const p of g.pickups){const x=(p.c+.75)*cw,y=(p.r+.68)*ch+Math.sin(p.age*5)*ch*.03,size=clamp(Math.min(cw,ch)*.44,18,45);ctx.save();ctx.shadowColor="#fff99b";ctx.shadowBlur=12;ctx.globalAlpha=p.life<3?.5+.5*Math.sin(p.age*11):1;if(crystalImg.complete&&crystalImg.naturalWidth)ctx.drawImage(crystalImg,x-size/2,y-size/2,size,size);else oval(x,y,size*.4,size*.4,"#ffff6c");outlined("+5",x,y+size*.5,clamp(size*.3,10,15),"#fff7a2");ctx.restore()}
  for(const s of g.shots)drawShot(s);for(const p of g.particles){ctx.save();ctx.globalAlpha=1-p.age/p.dur;ctx.fillStyle=p.color;ctx.shadowColor=p.color;ctx.shadowBlur=5;let size=p.size*(1-p.age/p.dur*.6);ctx.translate(p.x*cw,p.y*ch);ctx.rotate(p.age*6);ctx.fillRect(-size/2,-size/2,size,size);ctx.restore()}for(const f of g.fx)if(!["meteorMark","portal","meteorSky"].includes(f.type))drawFx(f)
 }

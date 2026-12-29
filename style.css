@@ -209,3 +209,11 @@
 .cell.boss-cell{background:#7f46ce50!important;box-shadow:inset 0 0 0 1px #e8b3ffa0}
 @media(max-width:760px){.stat.souls{padding:3px;gap:2px}.stat.souls strong{font-size:.86em}}
 @media(max-width:650px) and (orientation:portrait){.stat.souls{flex:1.15}}
+
+/* V1.8 — witch curse and destruction rituals */
+.witch-notice{position:absolute;z-index:5;left:1.4%;bottom:1.4%;max-width:94%;pointer-events:none;background:#2e1748e8;color:#f8d6ff;border:1px solid #d799f8;border-radius:7px;padding:3px 8px;font-size:clamp(9px,1.2vw,15px);font-weight:800;text-shadow:0 1px 2px #211136;box-shadow:0 0 9px #9d48d36b}
+.witch-notice[hidden]{display:none}
+.boss-notice.ritual-active{background:#103c2ae8;border-color:#8dffb9;box-shadow:0 0 12px #37ff8a90}
+.boss-notice.ritual-active small,.boss-notice.boss-immune small{color:#b8ffcf;font-weight:900}
+.boss-notice.boss-immune{border-color:#a0ffdd;box-shadow:0 0 9px #55ffd87a}
+@media(orientation:landscape) and (max-height:480px){.witch-notice{font-size:9px;padding:2px 5px}}

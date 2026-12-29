@@ -9,9 +9,9 @@ const HEROES=[
 // Unit identity remains its base role. Evolution changes the art, stats and skills.
 const EVOLVED_HEROES=[
  {...HEROES[0],id:"evo-archer",baseId:"archer",name:"精靈弓箭手",role:"貫穿遠程",hp:180,atk:45,cool:1,range:9,color:"#87ffb2",desc:"穿雲箭貫穿同一行所有前方敵人。"},
- {...HEROES[1],id:"evo-guard",baseId:"guard",name:"聖殿騎士",role:"神聖防衛",hp:600,atk:65,cool:1,range:1,color:"#9ceaff",special:15,desc:"Lv.5 進化；減傷 45%，擋住貫穿攻擊並保護身後友軍。每 15 秒產生護盾並保護上下相鄰友軍；死亡化為聖靈。"},
+ {...HEROES[1],id:"evo-guard",baseId:"guard",name:"聖殿騎士",role:"神聖防衛",hp:600,atk:65,cool:1,range:1,color:"#9ceaff",special:15,desc:"Lv.5 進化；減傷 45%，擋住貫穿攻擊並保護身後友軍（女巫在場時失效，但仍保留自身護盾及減傷）。每 15 秒產生護盾並保護上下相鄰友軍；死亡化為聖靈。"},
  {...HEROES[2],id:"evo-cannon",baseId:"cannon",name:"戰爭機甲",role:"全域火力",hp:280,atk:160,cool:1.15,range:7,color:"#ffe48e",special:20,desc:"快速範圍炮擊，落點 4 格內濺射；每 20 秒向不同戰線發射追蹤導彈。"},
- {...HEROES[3],id:"evo-mage",baseId:"mage",name:"時空大法師",role:"時空魔法",hp:220,atk:100,cool:2.1,range:9,color:"#db9dff",special:30,desc:"保留流星天襲；每 30 秒將各行最接近家園的敵人送回後方，博士僅擊退最多兩格。Lv.10 後每升一級冷卻減 1 秒（最短 1 秒）。"},
+ {...HEROES[3],id:"evo-mage",baseId:"mage",name:"時空大法師",role:"時空魔法",hp:220,atk:100,cool:2.1,range:9,color:"#db9dff",special:30,desc:"保留流星天襲；每 30 秒將各行最接近家園的敵人送回後方，博士僅擊退最多兩格（無敵期間免疫）。Lv.10 後每升一級冷卻減 1 秒（最短 1 秒）。"},
  {...HEROES[4],id:"evo-chef",baseId:"chef",name:"大管家",role:"能量補給",hp:250,atk:0,cool:5,range:0,color:"#ffe28b",special:30,desc:"每 5 秒生產 20 能量；每 30 秒為最前線受傷貓咪回復 50% 最大血量。Lv.10 後每升一級冷卻減 1 秒（最短 1 秒）。"}
 ];
 const EVO=Object.fromEntries(EVOLVED_HEROES.map(a=>[a.baseId,a]));
@@ -25,10 +25,10 @@ const FOES=[
  {id:"zombie",name:"喪屍",hp:90,atk:22,cool:1.1,speed:.35,range:.64,desc:"基本近戰，數量制勝。"},
  {id:"tank",name:"坦克喪屍",hp:800,atk:50,cool:1.65,speed:.19,range:1,armor:.25,rows:2,cols:2,desc:"2×2 四格大型肉盾，減免 25% 傷害；重拳同時攻擊前方兩行。"},
  {id:"robot",name:"哨兵",hp:430,atk:65,cool:3.2,speed:.21,range:5,desc:"殘破機甲，蓄力發射紅色貫穿激光，攻擊前方同一行所有射程內貓咪。"},
- {id:"witch",name:"喪屍女巫",hp:260,atk:85,cool:3.5,speed:.28,range:9,desc:"後排赤紅魔光，附帶 3 秒灼傷；吸收陣亡喪屍最大血量的 1%。"},
- {id:"boss",name:"毀滅博士",hp:1650,atk:80,cool:1.65,speed:.22,range:2,rangedRange:7,rangedCool:5.2,rangedPower:.70,blockCool:6.5,rows:2,cols:2,summonCool:15,desc:"初階巨斧戰士：佔 2×2 格，後方徘徊及緩慢推進，雙行迴旋飛斧、擋格、近戰，週期召喚大量突擊喪屍。"}
+ {id:"witch",name:"喪屍女巫",hp:260,atk:85,cool:3.5,speed:.28,range:9,desc:"後排赤紅魔光，附帶 3 秒灼傷；吸收陣亡喪屍最大血量的 1%；在場期間敵軍出現頻率與移動速度 +10%，禁用聖殿騎士的貫穿阻擋（不疊加）。"},
+ {id:"boss",name:"毀滅博士",hp:1650,atk:80,cool:1.65,speed:.22,range:2,rangedRange:7,rangedCool:5.2,rangedPower:.70,blockCool:6.5,rows:2,cols:2,summonCool:15,desc:"初階巨斧戰士：佔 2×2 格，後方徘徊及緩慢推進，雙行迴旋飛斧、擋格、近戰，週期召喚大量突擊喪屍。登場無敵 20 秒，半血施放 4×4 毀滅法陣，5 秒後吞噬區內貓咪；剩餘 10% 血量啟動 10 秒終極法陣，吞噬敵我與自身。"}
 ];
-const BOSS_ADVANCED={...FOES[4],id:"boss-high",name:"毀滅博士 · 終焉主宰",hp:3200,atk:150,cool:2.65,speed:.22,range:2,rangedRange:9,rangedCool:2.65,summonCool:12,desc:"進階：佔 2×2 格，後方徘徊及召喚喪屍；星核手套雙行貫穿魔光，半血時蓄力 5 秒，一次性隨機消滅全場一半貓咪。"};
+const BOSS_ADVANCED={...FOES[4],id:"boss-high",name:"毀滅博士 · 終焉主宰",hp:3200,atk:150,cool:2.65,speed:.22,range:2,rangedRange:9,rangedCool:2.65,summonCool:12,desc:"進階：佔 2×2 格，後方徘徊及召喚喪屍；星核手套雙行貫穿魔光，登場無敵 20 秒。半血施放 4×4 毀滅法陣，5 秒後吞噬區內貓咪；剩餘 10% 血量啟動 10 秒終極法陣，吞噬敵我與自身。"};
 // Difficulty multipliers refer to the original baseline enemy stats and spawn patterns.
 // interval: seconds between spawns multiplier; count: enemies per wave multiplier.
 const DIFFICULTIES={
