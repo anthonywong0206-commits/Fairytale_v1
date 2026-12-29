@@ -23,7 +23,7 @@ for(let r=0;r<5;r++)for(let c=0;c<9;c++){
  el.addEventListener("click",()=>tap(r,c));el.addEventListener("pointerenter",()=>{hover={r,c};updateGrid()});cells.push(el);grid.append(el)
 }
 grid.addEventListener("pointerleave",()=>{hover=null;updateGrid()});
-function resize(){const r=box.getBoundingClientRect();W=Math.max(1,r.width);HH=Math.max(1,r.height);cw=W/9;ch=HH/5;dpr=Math.min(2.5,window.devicePixelRatio||1);canvas.width=Math.round(W*dpr);canvas.height=Math.round(HH*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high"}
+function resize(){const r=box.getBoundingClientRect();W=Math.max(1,r.width);HH=Math.max(1,r.height);cw=W/9;ch=HH/5;dpr=Math.min(3,window.devicePixelRatio||1);canvas.width=Math.round(W*dpr);canvas.height=Math.round(HH*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality="high"}
 new ResizeObserver(resize).observe(box);resize();
 function sound(k){
  if(!audioEnabled)return;try{
@@ -43,7 +43,7 @@ function startMenu(){
  if(g)g.active=false;g=null;selected=-1;hover=null;renderHand();updateGrid();hud();
  show(`<div class="sub">FAIRYTALE WORLD</div><h1>童話世界</h1><p>櫻花庭園 · 第一章<br>召喚貓咪軍團，守護家園，擊退末日博士。</p>
  <div class="setting"><label>難度 <select id="difficulty"><option value="easy">輕鬆</option><option value="normal" selected>普通</option><option value="hard">困難</option></select></label><label>額外晶球 <select id="collectMode"><option value="off" selected>關閉</option><option value="on">手動收集</option></select></label></div>
- <button class="action" data-action="start">開始戰鬥</button><button class="secondary" data-action="guide">角色圖鑑</button><p class="small-note">最高擊殺：${best}　｜　5 波敵人 · 5×9 戰場<br>從下方拖曳卡牌至格子，或點選部署；電腦可按 1–4 選牌。</p>`,"menu")
+ <button class="action" data-action="start">開始戰鬥</button><button class="secondary" data-action="guide">角色圖鑑</button><p class="small-note">最高擊殺：${best}　｜　5 波敵人 · 5×9 戰場<br>從左側拖曳卡牌至格子（建議手機橫向遊玩），或點選部署；電腦可按 1–4 選牌。</p>`,"menu")
 }
 function pauseMenu(){if(!g?.active){startMenu();return}show(`<h2>戰鬥暫停</h2><p>貓咪軍團正在等候你的指令。</p><button class="action" data-action="resume">繼續戰鬥</button><button class="secondary" data-action="guide">角色圖鑑</button><button class="secondary" data-action="restart">重新開始</button><button class="secondary" data-action="home">主選單</button>`,"pause")}
 function guide(){
@@ -55,7 +55,7 @@ $("home").onclick=()=>g?.active?pauseMenu():startMenu();
 $("pause").onclick=()=>g?.active?(paused?close():pauseMenu()):startMenu();
 $("deck").onclick=guide;$("help").onclick=guide;
 $("speed").onclick=()=>{rate=rate===1?1.5:rate===1.5?2:1;$("speed").textContent=rate+"×"};
-$("full").onclick=()=>{try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.()}catch{toast("此瀏覽器不支援全螢幕")}};
+$("full").onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen();return}if(document.documentElement.webkitRequestFullscreen){document.documentElement.webkitRequestFullscreen();return}toast("此瀏覽器限制全螢幕，建議橫向遊玩或加入主畫面")}catch{toast("此瀏覽器限制全螢幕，建議橫向遊玩")}};
 document.addEventListener("keydown",e=>{if(e.target.tagName==="SELECT")return;if(e.key==="Escape"){if(g?.active)(paused?close():pauseMenu());return}if(paused)return;if(/^[1-4]$/.test(e.key)){e.preventDefault();select(+e.key-1)}if(e.code==="Space"){e.preventDefault();launchUlt()}});
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function start(difficulty="normal",collectMode=false){
@@ -80,8 +80,8 @@ function drawCard(){if(!g.deck.length){g.deck=shuffle(g.discard.splice(0));}retu
 function cardMarkup(id,i){const d=H[id];return `<button type="button" class="card" data-i="${i}" aria-label="${d.name}，${d.cost} 能量" title="${d.name} | ${d.desc}" style="--role:${d.color}"><img class="card-art" src="${path(id+"-0.webp")}" alt="" draggable="false"><span class="role">${d.role}</span><span class="cost">🐾 ${d.cost}</span><span class="card-name">${d.name}</span></button>`}
 function renderHand(){const ids=g?.hand||INITIAL;$("hand").innerHTML=ids.map(cardMarkup).join("");$("deckCount").textContent=(g?.deck.length??8)+" 張";updateCardState()}
 function updateCardState(){const ids=g?.hand||INITIAL;[...$("hand").children].forEach((el,i)=>{el.classList.toggle("selected",selected===i);el.classList.toggle("unaffordable",!!g&&g.energy<H[ids[i]].cost);el.setAttribute("aria-pressed",String(selected===i))});$("refresh").disabled=!g||g.energy<10}
-function select(i){if(!g?.active||paused)return;const d=H[g.hand[i]];if(!d)return;if(g.energy<d.cost){toast("能量不足 · 需要 "+d.cost);return}selected=selected===i?-1:i;sound("deploy");updateCardState();updateGrid();$("status").textContent=selected<0?"向上拖曳角色，或點選卡牌再點格子":d.name+" · "+(d.range?("火力 "+d.range+" 格"):"能量支援")+" · 拖曳或點空格部署"}
-const dragTip="向上拖曳角色，或點選卡牌再點格子";
+function select(i){if(!g?.active||paused)return;const d=H[g.hand[i]];if(!d)return;if(g.energy<d.cost){toast("能量不足 · 需要 "+d.cost);return}selected=selected===i?-1:i;sound("deploy");updateCardState();updateGrid();$("status").textContent=selected<0?"向右拖曳角色，或點選卡牌再點格子":d.name+" · "+(d.range?("火力 "+d.range+" 格"):"能量支援")+" · 拖曳或點空格部署"}
+const dragTip="向右拖曳角色，或點選卡牌再點格子";
 function dragCell(e){return document.elementFromPoint(e.clientX,e.clientY)?.closest(".cell")||null}
 function movePreview(e,cell){
  const preview=$("dragPreview");preview.style.left=e.clientX+"px";preview.style.top=e.clientY+"px";
@@ -240,9 +240,16 @@ function colorWith(c,a){return c.startsWith("#")&&c.length===7?"rgba("+parseInt(
 function oval(x,y,rx,ry,color){ctx.beginPath();ctx.ellipse(x,y,Math.max(.1,rx),Math.max(.1,ry),0,0,Math.PI*2);ctx.fillStyle=color;ctx.fill()}
 function line(x,y,tx,ty,color,w){ctx.strokeStyle=color;ctx.lineWidth=w;ctx.lineCap="round";ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(tx,ty);ctx.stroke()}
 function outlined(text,x,y,size,color,align="center"){ctx.font="900 "+size+"px "+'"Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif';ctx.textAlign=align;ctx.textBaseline="middle";ctx.lineJoin="round";ctx.strokeStyle="#17213baa";ctx.lineWidth=Math.max(2,size*.22);ctx.strokeText(text,x,y);ctx.fillStyle=color;ctx.fillText(text,x,y)}
-function dims(id,frame,side){let img=art[id]?.[frame],base=art[id]?.[0];if(!img?.complete||!img.naturalWidth)return null;let s=(id==="boss"||id==="robot"?1.11:id==="tank"?.97:.93)*ch/(base?.naturalHeight||img.naturalHeight);let maxW=cw*(id==="boss"?1.64:id==="robot"?1.47:id==="tank"?1.26:1.24);s=Math.min(s,maxW/(base?.naturalWidth||img.naturalWidth));return {img,w:img.naturalWidth*s,h:img.naturalHeight*s}}
+function dims(id,frame,side,maxHeight=Infinity){
+ let img=art[id]?.[frame],base=art[id]?.[0];if(!img?.complete||!img.naturalWidth)return null;
+ // The expanded board and larger cell-relative sprites keep combat readable on phones.
+ let s=(id==="boss"||id==="robot"?1.22:id==="tank"?1.13:1.08)*ch/(base?.naturalHeight||img.naturalHeight);
+ let maxW=cw*(id==="boss"?1.57:id==="robot"?1.43:id==="tank"?1.19:1.14);
+ s=Math.min(s,maxW/(base?.naturalWidth||img.naturalWidth),maxHeight/img.naturalHeight);
+ return {img,w:img.naturalWidth*s,h:img.naturalHeight*s}
+}
 function drawSprite(id,frame,side,x,foot,opts={}){
- let d=dims(id,frame,side);if(!d)return {w:0,h:0};
+ let d=dims(id,frame,side,opts.maxHeight??Infinity);if(!d)return {w:0,h:0};
  ctx.save();ctx.translate(x,foot);ctx.globalAlpha=opts.alpha??1;if(opts.rot)ctx.rotate(opts.rot);if(opts.sx||opts.sy)ctx.scale(opts.sx||1,opts.sy||1);
  if(opts.hit){ctx.filter="brightness(1.5) saturate(0.6)";ctx.shadowColor="#fff4cb";ctx.shadowBlur=5}
  if(opts.glow){ctx.shadowColor=opts.glow;ctx.shadowBlur=12}
@@ -250,10 +257,10 @@ function drawSprite(id,frame,side,x,foot,opts={}){
  ctx.restore();return d
 }
 function health(u,x,top,w){
- let width=Math.max(24,Math.min(cw*.93,w*.75)),h=clamp(ch*.052,3,7),font=clamp(Math.min(ch*.11,cw*.15),8,15),left=x-width/2;top=Math.max(font+6,top);ctx.fillStyle="#152330";ctx.fillRect(left-1.5,top-1.5,width+3,h+3);ctx.fillStyle="#4a293c";ctx.fillRect(left,top,width,h);ctx.fillStyle=u.side==="cat"?"#74e557":"#ff6c79";ctx.fillRect(left,top,width*clamp(u.hp/u.maxHP,0,1),h);
+ let width=Math.max(24,Math.min(cw*.93,w*.75)),h=clamp(ch*.052,3,7),font=clamp(Math.min(ch*.13,cw*.16),9,16),left=x-width/2;top=Math.max(u.side==="cat"||u.id==="boss"?font+4:3,top);ctx.fillStyle="#152330";ctx.fillRect(left-1.5,top-1.5,width+3,h+3);ctx.fillStyle="#4a293c";ctx.fillRect(left,top,width,h);ctx.fillStyle=u.side==="cat"?"#74e557":"#ff6c79";ctx.fillRect(left,top,width*clamp(u.hp/u.maxHP,0,1),h);
  if(u.shield>0){ctx.fillStyle="#bf91ff";ctx.fillRect(left,top-3,width*clamp(u.shield/u.maxShield,0,1),2)}
- if(u.side==="cat"){outlined("Lv."+u.level,x-width/2+font*.6,top-5-font*.35,font,"#fff6dc","left");if(u.id==="mage"){let pr=u.charge/DATA.charge;ctx.fillStyle="#332755";ctx.fillRect(left,top+h+2,width,2);ctx.fillStyle=pr>=1?"#f8c3ff":"#b77aff";ctx.fillRect(left,top+h+2,width*pr,2)}}
- else if(u.id==="boss"){outlined("末日博士",x,top-5-font*.35,font,"#ffe3ff")}
+ if(u.side==="cat"){outlined("Lv."+u.level,x-width/2+font*.5,Math.max(font*.55,top-5-font*.35),font,"#fff6dc","left");if(u.id==="mage"){let pr=u.charge/DATA.charge;ctx.fillStyle="#332755";ctx.fillRect(left,top+h+2,width,2);ctx.fillStyle=pr>=1?"#f8c3ff":"#b77aff";ctx.fillRect(left,top+h+2,width*pr,2)}}
+ else if(u.id==="boss"){outlined("末日博士",x,Math.max(font*.55,top-5-font*.35),font,"#ffe3ff")}
 }
 function renderUnit(u){
  const isCat=u.side==="cat";let frame=0,bob=0,rot=0,sx=1,sy=1,shift=0;
@@ -269,13 +276,14 @@ function renderUnit(u){
   if(u.action>0){frame=2;let p=1-u.action/u.actionMax;shift=-Math.sin(p*Math.PI)*cw*(u.id==="robot"?.04:.13);rot=-Math.sin(p*Math.PI)*.07}
  }
  if(u.hit>0){shift+=(Math.sin(u.hit*56)*cw*.055);rot+=(isCat?-.06:.06)}
- let x=u.x*cw+shift,foot=(u.r+.91)*ch+bob;
- const raw=dims(u.id,frame,u.side);if(!raw)return;
+ let x=u.x*cw+shift,foot=(u.r+.96)*ch+bob;
+ const maxHeight=u.r===0?Math.max(1,foot-2):Infinity;
+ const raw=dims(u.id,frame,u.side,maxHeight);if(!raw)return;
  let appear=u.appear>0?clamp(1-u.appear*.95,.55,1):1;
  oval(x,foot-1,Math.min(cw*.48,raw.w*.43),Math.max(2,ch*.058),"#18382255");
  if(u.id==="mage"&&u.charge>=DATA.charge){ctx.save();ctx.globalAlpha=.35+.15*Math.sin(u.age*5);ctx.strokeStyle="#f2b2ff";ctx.lineWidth=2;ctx.shadowColor="#9d4dff";ctx.shadowBlur=10;ctx.beginPath();ctx.ellipse(x,foot-1,cw*.46,ch*.115,0,0,Math.PI*2);ctx.stroke();ctx.restore()}
  if(u.id==="boss"&&u.shield>0){ctx.save();ctx.globalAlpha=.22+.08*Math.sin(u.age*3);ctx.strokeStyle="#d1a0ff";ctx.lineWidth=2;ctx.shadowColor="#e8b3ff";ctx.shadowBlur=12;ctx.beginPath();ctx.ellipse(x,foot-raw.h*.47,raw.w*.6,raw.h*.56,0,0,Math.PI*2);ctx.stroke();ctx.restore()}
- const d=drawSprite(u.id,frame,u.side,x,foot,{rot,sx:sx*appear,sy:sy*appear,hit:u.hit>0&&Math.floor(u.hit*23)%2===0,alpha:appear,glow:u.id==="mage"&&u.charge>=DATA.charge?"#c78dff":undefined});
+ const d=drawSprite(u.id,frame,u.side,x,foot,{maxHeight,rot,sx:sx*appear,sy:sy*appear,hit:u.hit>0&&Math.floor(u.hit*23)%2===0,alpha:appear,glow:u.id==="mage"&&u.charge>=DATA.charge?"#c78dff":undefined});
  health(u,x,foot-d.h-2,d.w);
  if(u.id==="robot"&&u.cast&&u.cast.target?.hp>0){const a=u.cast.target;ctx.save();ctx.setLineDash([4,6]);line(x-raw.w*.36,(u.r+.35)*ch,a.x*cw,(a.r+.45)*ch,"#86faffbd",1.5);ctx.restore();oval(x-raw.w*.36,(u.r+.35)*ch,3+5*(1-u.cast.left/.72),3+5*(1-u.cast.left/.72),"#d4ffff")}
 }
