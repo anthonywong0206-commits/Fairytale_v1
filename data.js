@@ -6,6 +6,18 @@ const HEROES=[
  {id:"mage",name:"法師",breed:"暹羅貓",cost:50,role:"範圍魔法",range:9,hp:120,atk:63,cool:2.1,color:"#ce9bff",desc:"優先攻擊同一行後排；蓄力 25 秒後可發動全場流星攻擊，五行同步受到轟炸。"},
  {id:"chef",name:"伙頭兵",breed:"三花貓",cost:20,role:"能量支援",range:0,hp:145,atk:0,cool:5,color:"#ffe28b",desc:"每 5 秒完成料理，額外提供 10 能量。"}
 ];
+// Unit identity remains its base role. Evolution changes the art, stats and skills.
+const EVOLVED_HEROES=[
+ {...HEROES[0],id:"evo-archer",baseId:"archer",name:"精靈弓箭手",role:"貫穿遠程",hp:180,atk:45,cool:1,range:9,color:"#87ffb2",desc:"穿雲箭貫穿同一行所有前方敵人。"},
+ {...HEROES[1],id:"evo-guard",baseId:"guard",name:"聖殿騎士",role:"神聖防衛",hp:600,atk:65,cool:1,range:1,color:"#9ceaff",special:15,desc:"減傷 45%，每 15 秒產生護盾，並短暫保護上下相鄰友軍。"},
+ {...HEROES[2],id:"evo-cannon",baseId:"cannon",name:"戰爭機甲",role:"全域火力",hp:280,atk:160,cool:2,range:7,color:"#ffe48e",special:20,desc:"重炮保留範圍攻擊；每 20 秒向不同戰線發射追蹤導彈。"},
+ {...HEROES[3],id:"evo-mage",baseId:"mage",name:"時空大法師",role:"時空魔法",hp:220,atk:100,cool:2.1,range:9,color:"#db9dff",special:30,desc:"保留流星天襲；每 30 秒將各行最接近家園的敵人送回後方，博士僅擊退兩格。"},
+ {...HEROES[4],id:"evo-chef",baseId:"chef",name:"大管家",role:"能量補給",hp:250,atk:0,cool:5,range:0,color:"#ffe28b",special:60,desc:"每 5 秒生產 20 能量；每 60 秒為最前線受傷貓咪回復 50% 最大血量。"}
+];
+const EVO=Object.fromEntries(EVOLVED_HEROES.map(a=>[a.baseId,a]));
+const XP_REWARD={zombie:1,tank:3,robot:4,witch:5,boss:10};
+const EVOLVE_AT=10;
+const xpNeeded=level=>[0,3,4,5,7,8,9,10,11,12][level]||Math.min(30,level+3);
 const FOES=[
  {id:"zombie",name:"喪屍",hp:90,atk:22,cool:1.1,speed:.35,range:.64,desc:"基本近戰，數量制勝。"},
  {id:"tank",name:"坦克喪屍",hp:800,atk:50,cool:1.65,speed:.19,range:1,armor:.25,rows:2,cols:2,desc:"2×2 四格大型肉盾，減免 25% 傷害；重拳同時攻擊前方兩行。"},
@@ -29,6 +41,6 @@ const MODES={
  practice:{name:"練習模式",desc:"自由召喚敵人、補滿魔力，家園不會失守。",waves:Infinity}
 };
 const STORY_WAVES=["邊境異動","重裝入侵","鋼鐵圍城","亡靈警鐘","毀滅降臨"];
-const DATA={heroes:HEROES,foes:FOES,energy:{initial:20,period:5,amount:10,cap:999,chefAmount:10},rows:5,cols:9,waves:5,charge:25,levels:[0,3,7,12,19],deck:["archer","guard","cannon","chef","mage","archer","archer","guard","chef","cannon","mage","guard"]};
+const DATA={heroes:HEROES,foes:FOES,energy:{initial:20,period:5,amount:10,cap:999,chefAmount:10},rows:5,cols:9,waves:5,charge:25,evolveAt:10,deck:["archer","guard","cannon","chef","mage","archer","archer","guard","chef","cannon","mage","guard"]};
 const H=Object.fromEntries(HEROES.map((a,i)=>[a.id,{...a,index:i}]));
 const E=Object.fromEntries(FOES.map((a,i)=>[a.id,{...a,index:i}]));
