@@ -13,10 +13,11 @@
 <header class="hud">
   <button id="home" class="brand" title="主選單"><span class="brand-flower">✿</span><span><strong>童話世界</strong><small>FAIRYTALE WORLD</small></span><span class="brand-flower">✿</span></button>
   <div class="hud-stats">
-    <div class="stat energy"><span class="paw">🐾</span><strong id="energy">20</strong><small id="regen">+10/5s</small><i id="energyProgress"></i></div>
+    <div class="stat energy"><span class="paw">🐾</span><strong id="energy">40</strong><small id="regen">+10/5s</small><i id="energyProgress"></i></div>
     <div class="stat"><span class="heart">♥</span><strong id="hp">100</strong></div>
     <div class="stat wave"><span>⚑</span><strong id="wave">1/5</strong></div>
     <div class="stat kills"><span>⚔</span><strong id="kills">0</strong></div>
+    <div class="stat coins" id="coinStat" title="累積金幣" aria-label="累積金幣"><span aria-hidden="true">◉</span><strong id="coins">0</strong></div>
     <div class="stat souls" id="soulStat" title="每20聖靈召回一位聖殿騎士" aria-label="聖靈"><span aria-hidden="true">✧</span><strong id="souls">0/20</strong></div>
   </div>
   <nav class="controls"><button id="sound" aria-label="音效及音樂" title="音效及音樂">♫</button><button id="speed" aria-label="速度" title="遊戲速度">1×</button><button id="pause" aria-label="暫停" title="暫停">Ⅱ</button><button id="full" aria-label="全螢幕" title="全螢幕">⛶</button><button id="help" aria-label="玩法說明" title="玩法說明">?</button><span id="clock" class="hud-clock">00:00</span></nav>
@@ -27,6 +28,7 @@
  <div class="grid-box" id="gridBox"><canvas id="world" aria-label="戰鬥動畫"></canvas><div id="grid" class="grid"></div></div>
  <div class="row-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
  <div class="col-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div>
+ <div id="phaseNotice" class="phase-notice" hidden></div>
  <div id="announcement" class="announcement"></div>
  <div id="witchNotice" class="witch-notice" hidden>女巫詛咒 · 敵軍速度／出場 +10% · 貫穿不擋</div>
  <div id="bossNotice" class="boss-notice" hidden><span id="bossName">毀滅博士</span><div class="boss-track"><i id="bossHP"></i></div><small id="bossShield"></small></div>
@@ -38,7 +40,7 @@
   <img class="cover-art" id="coverArt" width="1672" height="941" alt="童話世界 FAIRYTALE WORLD：櫻花庭園中，貓咪軍團與喪屍軍團對峙" draggable="false">
   <div class="cover-actions">
    <button class="cover-button cover-play" id="coverPlay" type="button"><span aria-hidden="true">▶</span> 開始遊戲</button>
-   <button class="cover-button cover-settings" id="coverSettings" type="button"><span aria-hidden="true">⚙</span> 設定</button>
+   <div class="cover-secondary"><button class="cover-button cover-shop" id="coverShop" type="button">◉ 商店 <small id="coverCoins">0</small></button><button class="cover-button cover-settings" id="coverSettings" type="button"><span aria-hidden="true">⚙</span> 設定</button></div>
   </div>
  </div>
 </section>

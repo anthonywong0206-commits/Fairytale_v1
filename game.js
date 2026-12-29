@@ -24,6 +24,59 @@ const modeOptions=chosen=>Object.entries(MODES).map(([id,d])=>`<option value="${
 const recordKey=(mode,difficulty)=>mode+":"+difficulty;
 const recordFor=(mode,difficulty)=>records[recordKey(mode,difficulty)]||{wave:0,kills:0};
 
+// Local-only, versioned wallet and consumable inventory. Never reward practice or enemy self-destruction.
+const PROFILE_KEY="fairytale-world-wallet-v1",MAX_COINS=9999999;
+let profile={coins:0,inventory:{},equipped:""},walletPersist=true;
+try{
+ const saved=JSON.parse(localStorage.getItem(PROFILE_KEY)||"{}")||{};
+ profile.coins=clamp(Math.floor(Number(saved.coins)||0),0,MAX_COINS);
+ for(const d of SHOP_ITEMS)profile.inventory[d.id]=clamp(Math.floor(Number(saved.inventory?.[d.id])||0),0,99);
+ if(SHOP_ITEMS.some(d=>d.id===saved.equipped)&&profile.inventory[saved.equipped]>0)profile.equipped=saved.equipped;
+}catch{walletPersist=false}
+function saveProfile(){try{localStorage.setItem(PROFILE_KEY,JSON.stringify(profile));walletPersist=true;return true}catch{if(walletPersist)toast("瀏覽器無法儲存金幣，請避免關閉頁面");walletPersist=false;return false}}
+function coinDisplay(n){return n>=100000?Math.floor(n/1000)+"k":String(n)}
+function earnCoins(e){
+ if(!g?.active||g.mode==="practice"||e.coinPaid)return 0;
+ e.coinPaid=true;const reward=COIN_REWARD[e.id==="boss"&&e.bossForm==="glove"?"boss-high":e.id]||0;
+ const amount=Math.min(reward,MAX_COINS-profile.coins);if(amount<=0)return 0;
+ profile.coins+=amount;g.coinsEarned+=amount;saveProfile();
+ const x=clamp(e.x,.25,8.75),y=e.r+(largeEnemy(e)?1:.5);
+ fx({type:"coin",x,y,dur:1.15,value:amount});spark(x,y,"#ffd862",9);
+ return amount
+}
+function equipItem(id){
+ if(id&&(!SHOP[id]||!(profile.inventory[id]>0)))return false;
+ profile.equipped=id;saveProfile();return true
+}
+function buyItem(id){
+ const d=SHOP[id];if(!d)return false;
+ if(profile.coins<d.price){toast("金幣不足");return false}
+ if((profile.inventory[id]||0)>=99){toast("此道具庫存已滿");return false}
+ profile.coins-=d.price;profile.inventory[id]=(profile.inventory[id]||0)+1;saveProfile();sound("pickup");return true
+}
+function takeLoadout(mode){
+ if(mode==="practice")return "";
+ const id=profile.equipped;
+ if(!SHOP[id]||!(profile.inventory[id]>0))return "";
+ profile.inventory[id]--;if(!profile.inventory[id])profile.equipped="";
+ saveProfile();return id
+}
+function loadoutOptions(){
+ return '<option value="">不攜帶道具</option>'+SHOP_ITEMS.filter(d=>profile.inventory[d.id]>0).map(d=>`<option value="${d.id}"${profile.equipped===d.id?" selected":""}>${d.name}（庫存 ${profile.inventory[d.id]}）</option>`).join("")
+}
+let shopReturn="menu";
+function shopMenu(back=screen){
+ if(screen!=="shop")shopReturn=back;
+ const cards=SHOP_ITEMS.map(d=>{
+ const stock=profile.inventory[d.id]||0,equipped=profile.equipped===d.id;
+ return `<article class="shop-item"><div class="shop-icon" aria-hidden="true">${d.icon}</div><div class="shop-info"><b>${d.name}</b><p>${d.desc}</p><small>庫存 ${stock}/99${equipped?" · 已選用":""}</small></div><div class="shop-buttons"><button class="shop-buy" data-action="buy-${d.id}" ${profile.coins<d.price||stock>=99?"disabled":""}>◉ ${d.price} 購買</button><button class="shop-equip${equipped?" equipped":""}" data-action="equip-${d.id}" ${!stock?"disabled":""}>${equipped?"取消攜帶":"下局攜帶"}</button></div></article>`
+ }).join("");
+ show(`<h2>貓咪補給商店</h2><div class="shop-balance"><span>◉ 金幣</span><strong>${profile.coins.toLocaleString("en-US")}</strong></div><p class="shop-intro">購入後存入背包。每局可攜帶一件消耗道具；練習模式不會消耗或賺取金幣。${walletPersist?"":" 此瀏覽器禁止本機儲存，關閉頁面後金幣可能遺失。"}</p><div class="shop-list">${cards}</div><div class="shop-current">下局攜帶：<b>${SHOP[profile.equipped]?.name||"無"}</b></div><button class="action" data-action="shop-back">返回</button>`,"shop");
+ hud()
+}
+function shopBack(){if(shopReturn==="setup")setupMenu();else if(shopReturn==="result"&&g)showResult(g.resultWin);else startMenu()}
+
+
 const INITIAL=DATA.deck.slice(0,4);
 const crystalPath=path("crystal.webp");
 const coverPath=path("cover.webp");
@@ -63,7 +116,8 @@ function show(markup,which){
  $("modalPanel").innerHTML=markup;$("modal").hidden=false;$("modal").classList.toggle("cover-modal",!g);
  $("modalPanel").classList.toggle("selection-panel",which==="setup");
  $("modalPanel").classList.toggle("settings-panel",which==="settings");
- $("modal").setAttribute("aria-label",({setup:"選擇遊戲模式及難度",settings:"遊戲設定",guide:"角色圖鑑",pause:"戰鬥暫停",practice:"練習工具",result:"戰鬥結果"})[which]||"遊戲選單");
+ $("modalPanel").classList.toggle("shop-panel",which==="shop");
+ $("modal").setAttribute("aria-label",({setup:"選擇遊戲模式及難度",settings:"遊戲設定",guide:"角色圖鑑",pause:"戰鬥暫停",practice:"練習工具",result:"戰鬥結果",shop:"貓咪補給商店"})[which]||"遊戲選單");
  $("pause").textContent="▶";musicState();
  const first=$("modalPanel").querySelector("h1,h2,button");if(first){first.setAttribute("tabindex","-1");first.focus({preventScroll:true})}
 }
@@ -85,6 +139,7 @@ function setupMenu(){
  show(`<h2>選擇遊戲模式</h2><fieldset class="menu-field"><legend>模式</legend><div class="mode-options">${modes}</div></fieldset>
  <fieldset class="menu-field"><legend>難度</legend><div class="difficulty-options">${levels}</div></fieldset>
  <div id="setupHint" class="setup-hint" aria-live="polite"></div>
+ <div class="setup-loadout"><label>下局道具 <select id="loadoutSelect">${loadoutOptions()}</select></label><button class="secondary" data-action="shop">◉ 商店 · ${coinDisplay(profile.coins)}</button></div>
  <div class="menu-actions"><button class="secondary" data-action="home">返回</button><button class="action" data-action="start">開始戰鬥</button></div>
  <button class="menu-link" data-action="guide">角色圖鑑</button>`,"setup");
  setupHint()
@@ -136,15 +191,17 @@ let guideReturn="menu";
 function guide(){
  guideReturn=screen;
  const listing=(title,items,isCat)=>`<h2>${title}</h2><div class="roster">${items.map(d=>`<div class="unit-guide"><img src="${path(d.id+"-0.webp")}" alt=""><div><b>${d.name}${isCat?" · "+d.cost+" 能量":""}</b><small>${isCat?"射程 "+(d.range||"支援")+(d.range?" 格 · ":" · "):""}${d.desc}${isCat?"":" · HP "+d.hp+" · ATK "+d.atk}</small></div></div>`).join("")}</div>`;
- show(listing("貓咪軍團",HEROES,true)+listing("自動進化 · 近衛兵 Lv.5／其他 Lv.10",EVOLVED_HEROES,false)+listing("喪屍軍團",[...FOES,BOSS_ADVANCED],false)+`<p>起始 20 能量，每 5 秒回復 10。每位伙頭兵每 5 秒額外回復 10，大管家額外回復 20。部署一張手牌後自動補一張，擊殺不同敵人獲得 1–10 經驗，伙頭兵生產亦獲經驗。拖曳兩隻相同職業的已部署貓咪至一起，無論等級是否相同皆可合體，等級相加、回復全血。近衛兵 Lv.5 進化成聖殿騎士，其他貓咪 Lv.10 進化。近衛兵或聖殿騎士死亡獲得 1 聖靈，累積 20 自動召回 Lv.5 聖殿騎士；合體不產生聖靈。法師儲力 25 秒後點擊「流星攻擊」，轟炸全部五行。毀滅博士及坦克均佔 2×2 格。博士隨機由相鄰兩行登場，在後方徘徊、雙行遠攻及召喚喪屍突擊；初階擋格及飛斧，兩階段博士均登場無敵 20 秒；半血啟動一次 4×4 毀滅法陣，5 秒後吞噬區內我方；最後 10% 血量啟動終極法陣，10 秒後敵我全場吞噬，博士也會陣亡。倒數期間擊倒博士可解除法陣。聖殿騎士平時可阻擋貫穿攻擊；女巫在場時詛咒使貫穿阻擋失效，同時提升敵軍出現頻率及移動速度 10%（不疊加）。大型敵人每次範圍攻擊只受一次傷害。若開啟額外晶球，點擊發光晶球額外收集 5 能量。</p><button class="action" data-action="guide-back">返回</button>`,"guide")
+ show(listing("貓咪軍團",HEROES,true)+listing("自動進化 · 近衛兵 Lv.5／其他 Lv.10",EVOLVED_HEROES,false)+listing("喪屍軍團",[...FOES,BOSS_ADVANCED],false)+`<p>起始 40 能量，戰前 10 秒可自由部署（未開始戰鬥前不生產、不蓄力），每 5 秒回復 10，戰鬥能量上限 150。前兩位伙頭兵每 5 秒額外回復 10，大管家額外回復 20；第三位及之後生產量減半。擊倒敵軍自動收集金幣並留到下一場；劇情與無盡模式可於商店購入及選用一件戰前道具。練習模式不賺取金幣或消耗道具。部署一張手牌後自動補一張，擊殺不同敵人獲得 1–10 經驗，伙頭兵生產亦獲經驗。拖曳兩隻相同職業的已部署貓咪至一起，無論等級是否相同皆可合體，等級相加、回復全血。近衛兵 Lv.5 進化成聖殿騎士，其他貓咪 Lv.10 進化。近衛兵或聖殿騎士死亡獲得 1 聖靈，累積 20 自動召回 Lv.5 聖殿騎士；合體不產生聖靈。法師儲力 25 秒後點擊「流星攻擊」，轟炸全部五行。毀滅博士及坦克均佔 2×2 格。博士隨機由相鄰兩行登場，在後方徘徊、雙行遠攻及召喚喪屍突擊；初階擋格及飛斧，兩階段博士均登場無敵 20 秒；半血啟動一次 4×4 毀滅法陣，5 秒後吞噬區內我方；最後 10% 血量啟動終極法陣，10 秒後敵我全場吞噬，博士也會陣亡。倒數期間擊倒博士可解除法陣。聖殿騎士平時可阻擋貫穿攻擊；女巫在場時詛咒使貫穿阻擋失效，同時提升敵軍出現頻率及移動速度 10%（不疊加）。大型敵人每次範圍攻擊只受一次傷害。若開啟額外晶球，點擊發光晶球額外收集 5 能量。</p><button class="action" data-action="guide-back">返回</button>`,"guide")
 }
 function returnFromGuide(){if(guideReturn==="settings")settingsMenu();else if(guideReturn==="setup")setupMenu();else if(guideReturn==="pause"&&g?.active)pauseMenu();else if(g?.active)close();else startMenu()}
 $("coverPlay").addEventListener("click",()=>{if(screen==="menu"){sound("deploy");setupMenu()}});
 $("coverSettings").addEventListener("click",()=>{if(screen==="menu"){sound("deploy");settingsMenu()}});
+$("coverShop").addEventListener("click",()=>{if(screen==="menu"){sound("deploy");shopMenu()}});
 $("modalPanel").addEventListener("change",e=>{
  const el=e.target;
  if(el.name==="mode"&&MODES[el.value]){lastSetup.mode=el.value;savePreferences();setupHint()}
  if(el.name==="difficulty"&&CONFIG[el.value]){lastSetup.difficulty=el.value;savePreferences();setupHint()}
+ if(el.id==="loadoutSelect")equipItem(el.value);
  if(el.id==="settingAudio")setAudio(el.value==="on");
  if(el.id==="settingSpeed")setSpeed(Number(el.value),true);
  if(el.id==="settingCrystals"){lastSetup.collectMode=el.value==="on";savePreferences()}
@@ -152,6 +209,10 @@ $("modalPanel").addEventListener("change",e=>{
 $("modalPanel").addEventListener("click",e=>{
  const a=e.target.closest("[data-action]")?.dataset.action;if(!a)return;
  if(a==="start"){const mode=$("modalPanel").querySelector('input[name="mode"]:checked')?.value||lastSetup.mode,difficulty=$("modalPanel").querySelector('input[name="difficulty"]:checked')?.value||lastSetup.difficulty;start(difficulty,lastSetup.collectMode,mode)}
+ if(a==="shop"){shopMenu();return}
+ if(a==="shop-back"){shopBack();return}
+ if(a.startsWith("buy-")){if(buyItem(a.slice(4)))shopMenu();return}
+ if(a.startsWith("equip-")){const id=a.slice(6);if(equipItem(profile.equipped===id?"":id))shopMenu();return}
  if(a==="resume")close();if(a==="home")startMenu();if(a==="guide")guide();if(a==="guide-back")returnFromGuide();
  if(a==="settings")settingsMenu();if(a==="settings-back"){if(g?.active)pauseMenu();else startMenu()}
  if(a==="fullscreen")$("full").onclick();
@@ -163,31 +224,40 @@ $("pause").onclick=()=>g?.active?(paused?close():pauseMenu()):startMenu();
 $("deck").onclick=guide;$("help").onclick=guide;
 $("speed").onclick=()=>setSpeed(rate===1?1.5:rate===1.5?2:1);
 $("full").onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();return}if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen();return}if(document.documentElement.webkitRequestFullscreen){document.documentElement.webkitRequestFullscreen();return}toast("此瀏覽器限制全螢幕，建議橫向遊玩或加入主畫面")}catch{toast("此瀏覽器限制全螢幕，建議橫向遊玩")}};
-document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(screen==="settings"){if(g?.active)pauseMenu();else startMenu()}else if(screen==="setup")startMenu();else if(screen==="guide")returnFromGuide();else if(g?.active)(paused?close():pauseMenu());return}if(e.target.tagName==="SELECT"||e.target.tagName==="INPUT"||paused)return;if(/^[1-4]$/.test(e.key)){e.preventDefault();select(+e.key-1)}if(e.code==="Space"){e.preventDefault();launchUlt()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"){if(screen==="shop"){shopBack()}else if(screen==="settings"){if(g?.active)pauseMenu();else startMenu()}else if(screen==="setup")startMenu();else if(screen==="guide")returnFromGuide();else if(g?.active)(paused?close():pauseMenu());return}if(e.target.tagName==="SELECT"||e.target.tagName==="INPUT"||paused)return;if(/^[1-4]$/.test(e.key)){e.preventDefault();select(+e.key-1)}if(e.code==="Space"){e.preventDefault();launchUlt()}});
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function start(difficulty="alert",collectMode=false,mode="story"){
  difficulty=({easy:"drill",normal:"alert",hard:"terror"})[difficulty]||difficulty;if(!CONFIG[difficulty])difficulty="alert";if(!MODES[mode])mode="story";
- const conf=CONFIG[difficulty];lastSetup={difficulty,mode,collectMode};savePreferences();
- g={active:true,difficulty,mode,conf,collectMode,energy:mode==="practice"?DATA.energy.cap:DATA.energy.initial,energyTick:0,home:100,kills:0,hand:[...INITIAL],deck:[...DATA.deck.slice(4)],discard:[],cats:[],enemies:[],corpses:[],shots:[],fx:[],particles:[],pickups:[],clock:0,wave:1,waveTime:0,between:0,schedule:[],totalSpawn:0,spawned:0,lastHud:0,pickupTimer:8,score:0,waveClear:false,bossEntries:0,bossKills:0,souls:0,soulOrigin:null,soulRevives:0,soulLockUntil:0};
- selected=-1;hover=null;$("status").textContent=dragTip;setSpeed(defaultRate);if(mode!=="practice")makeWave(1);renderHand();hud();updateGrid();close();sound("deploy");notice(mode==="practice"?"自由練習 · 點左側練習工具":MODES[mode].name+" · "+conf.name+" · 第 1 波")
+ const conf=CONFIG[difficulty],loadout=takeLoadout(mode);lastSetup={difficulty,mode,collectMode};savePreferences();
+ g={active:true,difficulty,mode,conf,collectMode,energy:mode==="practice"?DATA.energy.practiceCap:DATA.energy.initial+(loadout==="energy"?20:0),energyTick:0,home:100+(loadout==="home"?20:0),maxHome:100+(loadout==="home"?20:0),prep:mode==="practice"?0:DATA.prep,loadout,medalUsed:false,coinsEarned:0,assault:null,kills:0,hand:[...INITIAL],deck:[...DATA.deck.slice(4)],discard:[],cats:[],enemies:[],corpses:[],shots:[],fx:[],particles:[],pickups:[],clock:0,wave:1,waveTime:0,between:0,schedule:[],totalSpawn:0,spawned:0,lastHud:0,pickupTimer:8,score:0,waveClear:false,bossEntries:0,bossKills:0,souls:0,soulOrigin:null,soulRevives:0,soulLockUntil:0};
+ selected=-1;hover=null;$("status").textContent=dragTip;setSpeed(defaultRate);if(mode!=="practice")makeWave(1);renderHand();hud();updateGrid();close();sound("deploy");notice(mode==="practice"?"自由練習 · 點左側練習工具":"戰前布陣 · "+DATA.prep+" 秒"+(loadout?" · "+SHOP[loadout].name:""))
 }
 function generateWave(w){
- const base=[6,10,12,15,17][Math.min(w-1,4)]+(g.mode==="endless"?Math.max(0,w-5)*2.3:0);
+ const stage=Math.min(4,w-1),extra=g.mode==="endless"?Math.max(0,w-5):0;
+ const base=[5,9,18,26,34][stage]+extra*2.1;
  const n=Math.min(75,Math.max(3,Math.round(base*g.conf.count))),a=[];
- const interval=Math.max(.37,(w===1?3.7:w===2?2.9:2.25)*g.conf.interval*Math.max(.54,1-Math.max(0,w-5)*.018));
- const first=Math.max(1.25,(w===1?2.8:2)*g.conf.interval);
- const threat=w+Math.floor(g.conf.elite/2);
+ const interval=Math.max(.58,[3.8,3.1,2.25,1.78,1.40][stage]*g.conf.interval*Math.max(.63,1-extra*.015));
+ const first=w===1?2.5:2.0;
+ const top=Math.floor(Math.random()*4),focus=[top,top+1],burstStart=w>=3?Math.floor(n*.57):n,burstEnd=Math.min(n,burstStart+Math.max(5,Math.round(n*.32)));
+ const order=shuffle([0,1,2,3,4]),bossWave=g.mode==="endless"?w%5===0:w===5||(g.conf.elite>=3&&w===4);
+ let time=first,burstFirst=0,burstLast=0;
  for(let i=0;i<n;i++){
-  let id="zombie";
-  if(threat>=2&&i%(g.conf.elite>=3?3:4)===2)id="tank";
-  if(threat>=3&&i%(g.conf.elite>=3?4:5)===3)id="robot";
-  if(threat>=4&&i%(g.conf.elite>=4?5:6)===4)id="witch";
-  const lane=w===1?[1,3,2,0,4,1,3][i%7]:((i*2+w+Math.floor(i/5))%5);
-  if(id==="tank"&&g.conf.elite<=1&&w<=2&&a.filter(z=>z.id==="tank").length>=1)id="zombie";
-  a.push({at:first+i*interval,id,r:lane})
+  const rush=i>=burstStart&&i<burstEnd;let id="zombie";
+  // First wave is pure basics on all settings. Gradually teach armor, beams and curse.
+  if(w>=2&&i%(w===2?6:g.conf.elite>=3?4:5)===2)id="tank";
+  if(w>=3&&i%5===3)id="robot";
+  if(w>=4&&i%(g.conf.elite>=3?6:7)===4)id="witch";
+  if(rush&&i===burstStart&&w>=4)id="witch";
+  if(rush&&i===burstStart+1)id=w>=3?"robot":id;
+  if(rush&&i===burstStart+2&&w>=4)id="tank";
+  let lane=rush?focus[(i-burstStart)%2]:order[i%5];
+  if(id==="tank")lane=Math.min(lane,3);
+  a.push({at:time,id,r:lane,rush});
+  if(rush){if(i===burstStart)burstFirst=time;burstLast=time}
+  time+=interval*(rush?.32:1);
  }
- const bossWave=g.mode==="endless"?w%5===0:w===5||(g.conf.elite>=3&&w===4);
- if(bossWave)a.push({at:Math.max(9,a[a.length-1].at+Math.max(.7,interval)),id:"boss",r:Math.floor(Math.random()*4)});
+ g.assault=w>=3?{start:burstFirst,end:burstLast,lanes:focus}:null;
+ if(bossWave){const at=Math.max(10,a[Math.floor((a.length-1)*.77)].at+interval*.3);a.push({at,id:"boss",r:Math.floor(Math.random()*4)});a.sort((x,y)=>x.at-y.at)}
  return a
 }
 function makeWave(w){
@@ -310,7 +380,9 @@ function tap(r,c){
  if(selected<0){if(u?.id==="mage"&&u.charge>=DATA.charge){launchUlt(u);return}if(u){toast(u.d.name+"  Lv."+u.level+" · HP "+Math.ceil(u.hp)+"/"+Math.ceil(u.maxHP)+" · EXP "+(u.xp||0)+"/"+xpNeeded(u.level)+" · 擊殺 "+u.kills+(u.evolved&&u.d.special?" · 技能 "+Math.ceil(u.specialAt)+"s":"")+(u.id==="mage"?" · 蓄力 "+Math.floor(100*u.charge/DATA.charge)+"%":""));return}toast("請先選擇卡牌");return}
  const id=g.hand[selected],d=H[id];if(g.energy<d.cost){toast("能量不足");return}
  if(u||enemyAt(r,c)){toast("此格已被佔用");return}
- if(g.mode!=="practice")g.energy-=d.cost;createCat(id,r,c);g.discard.push(id);g.hand[selected]=drawCard();selected=-1;hover=null;renderHand();updateGrid();hud();$("status").textContent=d.name+" 已部署 · 可以選擇下一張卡牌"
+ if(g.mode!=="practice")g.energy-=d.cost;
+ const medal=g.loadout==="medal"&&!g.medalUsed&&id!=="chef"&&g.mode!=="practice";if(medal)g.medalUsed=true;
+ createCat(id,r,c,medal?3:1);if(medal)notice("勇者徽章 · 首位戰鬥貓咪 Lv.3");g.discard.push(id);g.hand[selected]=drawCard();selected=-1;hover=null;renderHand();updateGrid();hud();$("status").textContent=d.name+" 已部署 · 可以選擇下一張卡牌"
 }
 function bossFormForWave(){
  if(g.mode==="practice")return "axe";
@@ -325,7 +397,9 @@ function spawn(id,r,x=8.82,scale=1){
   if(g.enemies.some(e=>e.id==="boss"&&e.hp>0))return null;
   g.corpses=g.corpses.filter(e=>!e.id.startsWith("boss"));g.bossEntries++;
  }
- const base=bossForm==="glove"?BOSS_ADVANCED:E[id],progress=Math.max(0,g.wave-1),growth=g.mode==="endless"?1+progress*.08:g.mode==="story"?1+progress*.035:1,atkGrowth=g.mode==="endless"?1+progress*.04:g.mode==="story"?1+progress*.02:1;
+ const base=bossForm==="glove"?BOSS_ADVANCED:E[id],progress=Math.max(0,g.wave-1),stage=Math.min(4,progress),extra=g.mode==="endless"?Math.max(0,progress-4):0;
+ const growth=g.mode==="practice"?1:id==="boss"?1+progress*.045:[.82,1,1.35,1.75,2.15][stage]+extra*.09;
+ const atkGrowth=g.mode==="practice"?1:id==="boss"?1+progress*.025:[.82,.96,1.10,1.30,1.50][stage]+extra*.035;
  const d={...base,atk:base.atk*g.conf.atk*atkGrowth,cool:base.cool*g.conf.cool};
  const hp=base.hp*g.conf.hp*growth*scale,shield=0;
  let row=clamp(Math.round(r),0,id==="tank"||id==="boss"?3:4);
@@ -343,18 +417,26 @@ function spawn(id,r,x=8.82,scale=1){
 function waveTime(dt){
  if(g.mode==="practice")return;
  if(!g.waveClear){g.waveTime+=dt*armySpeed();
- while(g.schedule.length&&g.schedule[0].at<=g.waveTime){let s=g.schedule[0];if(!spawn(s.id,s.r))break;g.schedule.shift();g.spawned++}
- if(!g.schedule.length&&!g.enemies.some(e=>e.hp>0)){g.waveClear=true;g.between=3;notice("第 "+g.wave+" 波已守住！")}
+ while(g.schedule.length&&g.schedule[0].at<=g.waveTime){let s=g.schedule[0];const e=spawn(s.id,s.r,8.82,s.rush?1.22:1);if(!e)break;if(s.rush&&s.id==="zombie")e.chargeRush=6;g.schedule.shift();g.spawned++}
+ if(!g.schedule.length&&!g.enemies.some(e=>e.hp>0)){g.waveClear=true;g.between=5;notice("第 "+g.wave+" 波已守住！")}
  }else{g.between-=dt;if(g.between<=0){if(g.mode==="story"&&g.wave>=DATA.waves){finish(true)}else makeWave(g.wave+1)}}
 }
-function gainEnergy(amount,x,r){g.energy=Math.min(DATA.energy.cap,g.energy+amount);if(x!==undefined){label(x,r+.25,"+"+amount+" 能量","#b4f8ff");spark(x,r+.4,"#8af6ff",10)}hud();}
+const energyCap=()=>g?.mode==="practice"?DATA.energy.practiceCap:DATA.energy.cap;
+function chefYield(u){
+ const before=g.cats.filter(a=>a.id==="chef"&&a.hp>0&&a.uid<u.uid).length;
+ return (u.evolved?20:10)*(before>=2?.5:1)
+}
+function gainEnergy(amount,x,r){
+ const gained=Math.max(0,Math.min(amount,energyCap()-g.energy));g.energy+=gained;
+ if(gained>0&&x!==undefined){label(x,r+.25,"+"+gained+" 能量","#b4f8ff");spark(x,r+.4,"#8af6ff",10)}hud();return gained
+}
 function collect(p){let i=g.pickups.indexOf(p);if(i<0)return;g.pickups.splice(i,1);gainEnergy(p.value,p.c+.5,p.r);ring(p.c+.5,p.r+.5,"#fffac2",.45,.7);sound("pickup")}
 function pickup(x,r){
  if(!g.collectMode)return;let c=clamp(Math.floor(x),0,8);
  if(g.pickups.some(p=>p.c===c&&p.r===r))return;g.pickups.push({c,r,value:5,life:14,age:0})
 }
 function tickResources(dt){
- if(g.mode==="practice"){g.energy=DATA.energy.cap;g.energyTick=0;for(const p of g.pickups){p.life-=dt;p.age+=dt}g.pickups=g.pickups.filter(p=>p.life>0);return}g.energyTick+=dt;while(g.energyTick>=5){g.energyTick-=5;gainEnergy(10);label(0.7,.25,"+10 能量","#b4f8ff")}
+ if(g.mode==="practice"){g.energy=DATA.energy.practiceCap;g.energyTick=0;for(const p of g.pickups){p.life-=dt;p.age+=dt}g.pickups=g.pickups.filter(p=>p.life>0);return}g.energyTick+=dt;while(g.energyTick>=5){g.energyTick-=5;const gained=gainEnergy(10);if(gained)label(0.7,.25,"+"+gained+" 能量","#b4f8ff")}
  if(g.collectMode){g.pickupTimer-=dt;if(g.pickupTimer<=0){g.pickupTimer=9;pickup(Math.floor(Math.random()*9)+.5,Math.floor(Math.random()*5))}}
  for(const p of g.pickups){p.life-=dt;p.age+=dt}g.pickups=g.pickups.filter(p=>p.life>0)
 }
@@ -370,7 +452,7 @@ function damageEnemy(e,amount,u){
  if(e.id==="boss"&&e.bossForm==="axe"&&e.block>0){harm*=u?.id==="guard"?.65:.30;fx({type:"blockSpark",x:e.x-.42,y:e.r+.45,dur:.34});label(e.x,e.r+.12,"擋格","#ffe491");sound("guard")}
  if(e.shield>0){const n=Math.min(e.shield,harm);e.shield-=n;harm-=n;ring(e.x,e.r+.45,"#d7a6ff",.32,.58);if(e.shield<=0){label(e.x,e.r+.12,"破盾","#ffd1ff");spark(e.x,e.r+.46,"#db8cff",19)}}e.hp-=harm;e.hit=.25;label(e.x,e.r+.16,Math.round(harm)||"盾","#fff1c4");
  if(e.hp<=0){
-  e.hp=0;g.kills++;g.score+=Math.round(e.d.hp);if(u){while(u.mergedInto)u=u.mergedInto;if(u.hp>0){u.kills++;grantXP(u,XP_REWARD[e.id]||1)}}
+  e.hp=0;g.kills++;earnCoins(e);g.score+=Math.round(e.d.hp);if(u){while(u.mergedInto)u=u.mergedInto;if(u.hp>0){u.kills++;grantXP(u,XP_REWARD[e.id]||1)}}
   for(const w of g.enemies)if(w.id==="witch"&&w.hp>0&&w!==e){const amt=e.maxHP*.01;w.hp=Math.min(w.maxHP,w.hp+amt);beam(e.x,e.r+.45,w.x,w.r+.43,"#76f5c0",.28,2);label(w.x,w.r+.14,"+"+Math.max(1,Math.round(amt)),"#8dffb7")}
   corpse(e);spark(e.x,e.r+.6,"#d3a5e9",14);if(g.collectMode&&g.kills%3===0)pickup(e.x,e.r);if(e.id==="boss"){const interrupted=isRitual(e.cast);e.cast=null;g.bossKills++;notice(interrupted?"毀滅博士已倒下 · 法陣解除！":"毀滅博士已倒下！");ring(e.x,e.r+.5,"#fff1cc",.8,2.7)}
  }else if(e.id==="boss")checkBossRitual(e);
@@ -408,7 +490,7 @@ function setCatLevel(u,level,full=false){
   fx({type:"evolutionBurst",x:u.x,y:u.r+.55,dur:1.2});ring(u.x,u.r+.62,"#fff0ac",1.1,1.6);spark(u.x,u.r+.4,"#ffdc75",35);sound("level");notice("進化！ "+u.d.name+" · Lv."+u.level)
  }
  if(wasEvolved&&u.d.special){const next=specialCooldown(u);u.specialAt=clamp(u.specialAt-Math.max(0,oldCooldown-next),0,next)}
- u.maxHP=Math.round(u.d.hp*(1+.19*(u.level-1)));u.hp=full?u.maxHP:Math.min(u.maxHP,u.hp+Math.max(0,u.maxHP-before)+u.maxHP*.18);
+ u.maxHP=Math.round(u.d.hp*healthFactor(u.level));u.hp=full?u.maxHP:Math.min(u.maxHP,u.hp+Math.max(0,u.maxHP-before)+u.maxHP*.18);
  if(wasEvolved||!u.evolved){ring(u.x,u.r+.55,"#fff5a0",.75,.9);label(u.x,u.r+.13,"Lv."+u.level+" ↑","#fff48b");sound("level")}
 }
 function grantXP(u,amount){
@@ -416,7 +498,7 @@ function grantXP(u,amount){
  u.xp=(u.xp||0)+amount;
  while(u.xp>=xpNeeded(u.level)){u.xp-=xpNeeded(u.level);setCatLevel(u,u.level+1)}
 }
-const power=u=>u.d.atk*(1+.22*(u.level-1));
+const power=u=>u.d.atk*attackFactor(u.level);
 function animateAction(u,duration){u.action=u.actionMax=duration}
 function activateSpecial(u){
  if(!u.evolved||!u.d.special||u.specialAt>0)return false;
@@ -458,7 +540,7 @@ function tickCat(u,dt){
  if(u.evolved&&u.d.special)u.specialAt=Math.max(0,u.specialAt-dt);
  if(u.id==="chef"){
   u.supplyAt-=dt;if(u.supplyAt<=.55&&u.action===0){animateAction(u,.68)}
-  if(u.supplyAt<=0){u.supplyAt+=5;gainEnergy(u.evolved?20:10,u.x,u.r);grantXP(u,1);ring(u.x,u.r+.57,"#ffe084",.68,.9);fx({type:"food",x:u.x,y:u.r+.54,dur:.95});sound("chef")}
+  if(u.supplyAt<=0){u.supplyAt+=5;gainEnergy(chefYield(u),u.x,u.r);grantXP(u,1);ring(u.x,u.r+.57,"#ffe084",.68,.9);fx({type:"food",x:u.x,y:u.r+.54,dur:.95});sound("chef")}
   activateSpecial(u);return
  }
  if(u.id==="mage"){let before=u.charge;u.charge=Math.min(DATA.charge,u.charge+dt);if(before<DATA.charge&&u.charge>=DATA.charge){ring(u.x,u.r+.51,"#eac1ff",.8,1.2);label(u.x,u.r+.13,"奧義就緒","#f5c8ff")}}
@@ -481,7 +563,7 @@ function catStrike(u,e,x,r){
   shot("shell",u,tx,rr,.19+Math.abs(tx-u.x)*.045,()=>{const radius=d.splash||4;
    blast(tx,rr+.52,"#ffb44d",1.3);fx({type:"artilleryArea",x:tx,y:rr+.5,dur:.48,r:radius});
    for(const a of [...g.enemies])if(a.hp>0){const distance=impactDistance(a,tx,rr);if(distance<=radius+.001){
-    const primary=a===e;damageEnemy(a,powerNow*(primary?1:.62),u);
+    const primary=a===e;damageEnemy(a,powerNow*(primary?1:Math.max(.16,.78-.155*Math.max(1,distance))),u);
     if(!primary){ring(a.x,nearestLane(a,rr)+.55,"#ffc068",.36,.6);spark(a.x,nearestLane(a,rr)+.48,"#ffbb6d",5)}
    }}
   },d.color)
@@ -671,15 +753,36 @@ function beam(x,y,tx,ty,color,dur,width){fx({type:"beam",x,y,tx,ty,color,dur,wid
 function spark(x,y,color,n){for(let i=0;i<n;i++){const a=Math.random()*Math.PI*2,v=.5+Math.random()*1.5;g.particles.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-.4,color,dur:.3+Math.random()*.6,age:0,size:1+Math.random()*3})}if(g.particles.length>280)g.particles.splice(0,g.particles.length-280)}
 function corpse(u){g.corpses.push({id:u.side==="cat"?unitArt(u):u.id==="boss"&&u.bossForm==="glove"?"boss-high":u.id,side:u.side,x:u.x,r:u.r,frame:u.side==="cat"?0:2,age:0,dur:.85})}
 function shot(type,u,tx,r,dur,impact,color){g.shots.push({type,x:u.x+(tx<u.x?-.35:.35),y:u.r+.45,tx,ty:r+.45,age:0,dur,impact,color})}
-function finish(win){if(!g?.active||g.mode==="practice")return;g.active=false;best=Math.max(best,g.kills);const key=recordKey(g.mode,g.difficulty),prev=recordFor(g.mode,g.difficulty);records[key]={wave:Math.max(prev.wave,g.wave),kills:Math.max(prev.kills,g.kills)};try{localStorage.setItem("fairytale-world-best",String(best));localStorage.setItem("fairytale-world-records",JSON.stringify(records))}catch{}sound(win?"level":"end");show(`<h1>${win?"家園守護成功！":g.mode==="endless"?"無盡挑戰結束":"家園失守"}</h1><p>${MODES[g.mode].name} · ${g.conf.name}</p><div class="summary"><span>擊殺 ${g.kills}</span><span>家園 ${g.home}</span><span>第 ${g.wave} 波</span><span>博士擊倒 ${g.bossKills}</span></div><button class="action" data-action="restart">再玩一次</button><button class="secondary" data-action="home">主選單</button>`,"result")}
-function hud(){let a=g;$("energy").textContent=a?.energy??20;$("hp").textContent=a?.home??100;$("wave").textContent=a?.mode==="practice"?"練習":a?.mode==="endless"?a.wave+"/∞":(a?.wave??1)+"/5";$("kills").textContent=a?.kills??0;$("souls").textContent=(a?.souls??0)+"/"+SOULS_NEEDED;$("soulStat").classList.toggle("soul-ready",(a?.souls??0)>=SOULS_NEEDED);$("soulStat").setAttribute("title","聖靈 "+(a?.souls??0)+"/"+SOULS_NEEDED+" · 已重生 "+(a?.soulRevives??0)+" 位聖殿騎士");$("soulStat").setAttribute("aria-label","聖靈 "+(a?.souls??0)+"/"+SOULS_NEEDED);const chefs=a?.cats.filter(u=>u.hp>0&&u.id==="chef").reduce((n,u)=>n+(u.evolved?20:10),0)||0;$("regen").textContent=a?.mode==="practice"?"無限":"+"+(10+chefs)+"/5s";$("energyProgress").style.width=((a?.energyTick||0)/5*100)+"%";let t=Math.floor(a?.clock||0);$("clock").textContent=String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0");
+function finish(win){
+ if(!g?.active||g.mode==="practice")return;g.active=false;g.resultWin=win;best=Math.max(best,g.kills);
+ const key=recordKey(g.mode,g.difficulty),prev=recordFor(g.mode,g.difficulty);records[key]={wave:Math.max(prev.wave,g.wave),kills:Math.max(prev.kills,g.kills)};
+ try{localStorage.setItem("fairytale-world-best",String(best));localStorage.setItem("fairytale-world-records",JSON.stringify(records))}catch{}
+ sound(win?"level":"end");showResult(win)
+}
+function showResult(win){
+ show(`<h1>${win?"家園守護成功！":g.mode==="endless"?"無盡挑戰結束":"家園失守"}</h1><p>${MODES[g.mode].name} · ${g.conf.name}</p><div class="summary"><span>擊殺 ${g.kills}</span><span>家園 ${g.home}</span><span>第 ${g.wave} 波</span><span>博士擊倒 ${g.bossKills}</span><span class="gold-text">金幣 +${g.coinsEarned}</span><span class="gold-text">總金幣 ${profile.coins}</span></div><button class="action" data-action="restart">再玩一次</button><button class="secondary" data-action="shop">前往商店</button><button class="secondary" data-action="home">主選單</button>`,"result")
+}
+function hud(){let a=g;$("energy").textContent=a?.energy??DATA.energy.initial;$("energy").setAttribute("title","能量上限 "+energyCap());$("coins").textContent=coinDisplay(profile.coins);$("coinStat").setAttribute("title","已存金幣 "+profile.coins+" · 本局獲得 "+(a?.coinsEarned||0));$("coverCoins").textContent=coinDisplay(profile.coins);$("hp").textContent=a?.home??100;$("wave").textContent=a?.mode==="practice"?"練習":a?.mode==="endless"?a.wave+"/∞":(a?.wave??1)+"/5";$("kills").textContent=a?.kills??0;$("souls").textContent=(a?.souls??0)+"/"+SOULS_NEEDED;$("soulStat").classList.toggle("soul-ready",(a?.souls??0)>=SOULS_NEEDED);$("soulStat").setAttribute("title","聖靈 "+(a?.souls??0)+"/"+SOULS_NEEDED+" · 已重生 "+(a?.soulRevives??0)+" 位聖殿騎士");$("soulStat").setAttribute("aria-label","聖靈 "+(a?.souls??0)+"/"+SOULS_NEEDED);const chefs=a?.cats.filter(u=>u.hp>0&&u.id==="chef").reduce((n,u)=>n+chefYield(u),0)||0;$("regen").textContent=a?.mode==="practice"?"無限":a?.prep>0?"布陣":a?.energy>=energyCap()?"已滿":"+"+(10+chefs)+"/5s";$("energyProgress").style.width=((a?.energyTick||0)/5*100)+"%";let t=Math.floor(a?.clock||0);$("clock").textContent=String(Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0");
  const frac=a?Math.min(1,a.spawned/Math.max(1,a.totalSpawn)):0;$("timeline").style.width=a?.mode==="story"?((a.wave-1+frac)/5*100)+"%":a?.mode==="endless"?(frac*100)+"%":"0%";
  const m=a?.cats.filter(u=>u.id==="mage"&&u.hp>0)||[],chrg=m.length?Math.max(...m.map(u=>u.charge)):0;$("ultimate").disabled=!(a?.active&&chrg>=DATA.charge);$("ultimate").classList.toggle("ready",chrg>=DATA.charge);$("ultimateStatus").textContent=chrg>=DATA.charge?"立即發動":m.length?Math.floor(chrg/DATA.charge*100)+"% 蓄力":"未有法師";
  $("practiceTools").hidden=!(a?.active&&a.mode==="practice");
+ const phase=$("phaseNotice"),assault=a?.assault,warning=!!a?.active&&!a.waveClear&&assault&&a.waveTime>=assault.start-3&&a.waveTime<=assault.end+.5;
+ phase.hidden=!(a?.active&&(a.prep>0||warning));
+ if(a?.prep>0){phase.textContent="戰前布陣 · "+Math.ceil(a.prep)+" 秒";phase.classList.remove("rush")}
+ else if(warning){phase.textContent="⚑ 第 "+assault.lanes.map(x=>x+1).join("／")+" 行 · "+(a.waveTime<assault.start?"集中突擊 "+Math.max(1,Math.ceil(assault.start-a.waveTime))+"s":"集中突擊中");phase.classList.add("rush")}
  const boss=a?.enemies.find(e=>e.id==="boss"&&e.hp>0);$("witchNotice").hidden=!witchAura();$("bossNotice").hidden=!boss;$("bossNotice").classList.toggle("ritual-active",!!boss&&isRitual(boss.cast));$("bossNotice").classList.toggle("boss-immune",!!boss&&boss.invincible>0);if(boss){$("bossHP").style.width=100*boss.hp/boss.maxHP+"%";$("bossName").textContent=boss.bossForm==="glove"?"毀滅博士 · 終焉":"毀滅博士 · 巨斧";$("bossShield").textContent=boss.invincible>0?"無敵 "+Math.ceil(boss.invincible)+"s":isRitual(boss.cast)?(boss.cast.kind==="finalRitual"?"終極法陣 ":"毀滅法陣 ")+Math.ceil(boss.cast.left)+"s":boss.cast?.kind==="summon"?"召喚中":boss.block>0?"擋格中":boss.axeFlight>0?"雙行飛斧":"召喚 "+Math.max(0,Math.ceil(boss.summonCooldown))+"s"}updateCardState()
 }
 function tick(dt){
- if(!g?.active||paused)return;g.clock+=dt;tickResources(dt);waveTime(dt);
+ if(!g?.active||paused)return;
+ if(g.prep>0){
+  const before=Math.ceil(g.prep);g.prep=Math.max(0,g.prep-dt);if(g.prep<1e-8)g.prep=0;
+  for(const u of g.cats){u.age+=dt;u.appear=Math.max(0,u.appear-dt);u.evolveFlash=Math.max(0,u.evolveFlash-dt)}
+  for(const f of g.fx)f.age+=dt;g.fx=g.fx.filter(f=>f.age<f.dur);
+  for(const p of g.particles)p.age+=dt;g.particles=g.particles.filter(p=>p.age<p.dur);
+  if(g.prep<=0)notice("戰鬥開始 · 第一波喪屍來襲！");
+  if(g.prep<=0||Math.ceil(g.prep)!==before)hud();return
+ }
+ g.clock+=dt;tickResources(dt);waveTime(dt);
  if(!g.active)return;
  for(const u of [...g.cats])if(u.hp>0)tickCat(u,dt);
  for(const e of [...g.enemies])if(e.hp>0)tickEnemy(e,dt);
@@ -794,7 +897,12 @@ function drawShot(s){if(s.type==="timed"||s.age<0)return;let t=clamp(s.age/s.dur
 }
 function drawFx(f){
  const t=clamp(f.age/f.dur,0,1),x=f.x*cw,y=f.y*ch,c=f.color||"#e8beff",min=Math.min(cw,ch);ctx.save();ctx.globalAlpha=1;
- if(f.type==="soulRise"){
+ if(f.type==="coin"){
+  const yy=y-min*(.15+t*.85),rad=min*(.18+.03*Math.sin(t*Math.PI)),xx=x+min*.12*Math.sin(t*4);
+  ctx.globalAlpha=1-Math.max(0,(t-.7)/.3);ctx.shadowColor="#ffce45";ctx.shadowBlur=10;
+  oval(xx,yy,Math.max(2,rad*(.56+.44*Math.abs(Math.cos(t*10)))),rad,"#e8a52a");oval(xx,yy,Math.max(1,rad*.68*(.56+.44*Math.abs(Math.cos(t*10)))),rad*.78,"#ffdf77");
+  outlined("+"+f.value+" 金幣",xx,yy-min*.28,clamp(min*.18,10,18),"#ffe89b");
+ }else if(f.type==="soulRise"){
   const yy=y-ch*t*1.1;ctx.globalAlpha=(1-t)*.94;ctx.shadowColor="#baf7ff";ctx.shadowBlur=14;
   oval(x,yy,min*.12,min*.16,"#e1fbff");oval(x,yy,min*.055,min*.085,"#fff9cf");
   for(const sign of [-1,1]){ctx.beginPath();ctx.moveTo(x,yy);ctx.quadraticCurveTo(x+sign*min*.32,yy-min*.26,x+sign*min*.3,yy+min*.08);ctx.strokeStyle="#d7fbff";ctx.lineWidth=2;ctx.stroke()}ringVisual(x,yy,min*(.16+t*.3),"#c7f6ff",1-t)
