@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#102342"><meta name="description" content="童話世界：日系動漫貓咪卡牌策略塔防">
+<title>童話世界 | FAIRYTALE WORLD</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<main class="game" id="game">
+<header class="hud">
+  <button id="home" class="brand" title="主選單"><span class="brand-flower">✿</span><span><strong>童話世界</strong><small>FAIRYTALE WORLD</small></span><span class="brand-flower">✿</span></button>
+  <div class="hud-stats">
+    <div class="stat energy"><span class="paw">🐾</span><strong id="energy">20</strong><small id="regen">+10/5s</small><i id="energyProgress"></i></div>
+    <div class="stat"><span class="heart">♥</span><strong id="hp">100</strong></div>
+    <div class="stat wave"><span>⚑</span><strong id="wave">1/5</strong></div>
+    <div class="stat kills"><span>⚔</span><strong id="kills">0</strong></div>
+  </div>
+  <nav class="controls"><button id="sound" aria-label="音效及音樂" title="音效及音樂">♫</button><button id="speed" aria-label="速度" title="遊戲速度">1×</button><button id="pause" aria-label="暫停" title="暫停">Ⅱ</button></nav>
+</header>
+<section class="battle" id="battle" aria-label="五行九列主戰場">
+ <div class="field-bg" id="fieldBg"></div>
+ <div class="grid-box" id="gridBox"><canvas id="world" aria-label="戰鬥動畫"></canvas><div id="grid" class="grid"></div></div>
+ <div class="row-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
+ <div class="col-labels" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></div>
+ <div id="announcement" class="announcement"></div>
+ <div id="bossNotice" class="boss-notice" hidden><span>末日博士</span><div class="boss-track"><i id="bossHP"></i></div><small id="bossShield"></small></div>
+</section>
+<section class="hand-tray" aria-label="候補角色欄，向上拖曳部署">
+  <button id="deck" class="deck" title="查看角色圖鑑及牌庫"><div class="deck-back">🐾</div><small id="deckCount">8 張</small></button>
+  <div id="hand" class="hand"></div>
+  <div class="tray-extra"><button id="ultimate" class="skill" disabled><span>✦</span><b>全場魔法</b><small id="ultimateStatus">未有法師</small></button><button id="refresh" class="reroll" title="花費 10 能量刷新手牌">↻ <span>換牌 10</span></button></div>
+</section>
+<footer class="footer"><span id="status" aria-live="polite">向上拖曳角色，或點選卡牌再點格子</span><div class="footer-tools"><span id="clock">00:00</span><button id="full" title="全螢幕">⛶</button><button id="help" title="玩法說明">?</button></div></footer>
+<div class="timeline"><i id="timeline"></i></div>
+</main>
+<div class="modal" id="modal" role="dialog" aria-modal="true"><div class="modal-panel" id="modalPanel"></div></div>
+<div class="drag-preview" id="dragPreview" aria-hidden="true" hidden><img id="dragArt" alt="" draggable="false"></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="data.js"></script><script src="game.js"></script>
+</body></html>
